@@ -1,0 +1,552 @@
+<!DOCTYPE html>
+<html lang="zh-Hant">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no" />
+  <title>Reddit 雙語閱讀與單字卡 V2</title>
+  <style>
+    :root {
+      --bg: #f5f6f8;
+      --card: #ffffff;
+      --text: #18191c;
+      --muted: #666b75;
+      --primary: #2563eb;
+      --primary-soft: #eff6ff;
+      --success: #16a34a;
+      --warn: #d97706;
+      --danger: #dc2626;
+      --border: #e5e7eb;
+    }
+    * { box-sizing: border-box; -webkit-tap-highlight-color: transparent; }
+    body {
+      margin: 0;
+      font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, "Noto Sans TC", sans-serif;
+      background: var(--bg);
+      color: var(--text);
+      padding-bottom: 78px;
+      line-height: 1.6;
+    }
+    header {
+      position: sticky;
+      top: 0;
+      z-index: 20;
+      background: var(--card);
+      border-bottom: 1px solid var(--border);
+      padding: 12px 16px;
+      font-weight: 700;
+      font-size: 17px;
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+    }
+    .badge {
+      font-size: 12px;
+      font-weight: 600;
+      background: var(--primary-soft);
+      color: var(--primary);
+      padding: 3px 8px;
+      border-radius: 999px;
+    }
+    main { padding: 14px; max-width: 680px; margin: 0 auto; }
+    .tab-panel { display: none; }
+    .tab-panel.active { display: block; }
+
+    .box-card, .block-card {
+      background: var(--card);
+      border: 1px solid var(--border);
+      border-radius: 14px;
+      padding: 14px;
+      margin-bottom: 12px;
+      box-shadow: 0 1px 2px rgba(0,0,0,0.03);
+    }
+    .label-sm { font-size: 12px; font-weight: 700; color: var(--muted); display: block; margin-bottom: 4px; }
+    .row-flex { display: flex; gap: 8px; align-items: center; }
+    .row-flex input { flex: 1; margin-top: 0; }
+
+    .en-text { font-size: 17px; margin-bottom: 8px; color: var(--text); }
+    .word-token { padding: 1px 1px; border-radius: 4px; cursor: pointer; }
+    .word-token:active, .word-token.selected { background: #dbeafe; color: #1d4ed8; }
+    .zh-text {
+      font-size: 14px;
+      color: var(--muted);
+      border-top: 1px dashed var(--border);
+      padding-top: 8px;
+    }
+    .status-msg { font-size: 13px; color: var(--muted); margin-top: 8px; }
+    .status-msg.err { color: var(--danger); }
+
+    details {
+      background: var(--card);
+      border: 1px solid var(--border);
+      border-radius: 14px;
+      padding: 12px 14px;
+      margin-bottom: 14px;
+    }
+    summary { font-weight: 600; cursor: pointer; font-size: 14px; color: var(--primary); }
+    textarea, input {
+      width: 100%;
+      margin-top: 8px;
+      padding: 10px;
+      border: 1px solid var(--border);
+      border-radius: 10px;
+      font-size: 14px;
+      font-family: inherit;
+    }
+    button {
+      border: none;
+      border-radius: 10px;
+      padding: 10px 14px;
+      font-size: 14px;
+      font-weight: 600;
+      cursor: pointer;
+    }
+    button:disabled { opacity: 0.55; cursor: not-allowed; }
+    .btn-primary { background: var(--primary); color: #fff; }
+    .btn-secondary { background: #e5e7eb; color: var(--text); }
+    .btn-success { background: var(--success); color: #fff; flex: 1; }
+    .btn-warn { background: var(--warn); color: #fff; flex: 1; }
+    .btn-danger-sm { background: #fee2e2; color: #b91c1c; padding: 5px 10px; font-size: 12px; }
+
+    #lookup-sheet {
+      display: none;
+      position: fixed;
+      left: 0; right: 0; bottom: 60px;
+      z-index: 30;
+      background: var(--card);
+      border-top: 2px solid var(--primary);
+      box-shadow: 0 -6px 20px rgba(0,0,0,0.12);
+      padding: 14px 16px;
+      max-height: 55vh;
+      overflow-y: auto;
+    }
+    #lookup-sheet.open { display: block; }
+    .lookup-head { display: flex; justify-content: space-between; align-items: center; }
+    .lookup-word { font-size: 20px; font-weight: 700; color: var(--primary); }
+    .lookup-zh { font-size: 16px; font-weight: 700; margin: 6px 0 2px; color: var(--text); }
+    .lookup-def { font-size: 13px; margin: 0 0 8px; color: var(--muted); }
+    .lookup-sentence {
+      font-size: 13px;
+      background: var(--bg);
+      padding: 8px 10px;
+      border-radius: 8px;
+      color: var(--muted);
+      margin-bottom: 10px;
+    }
+
+    .vocab-item {
+      background: var(--card);
+      border: 1px solid var(--border);
+      border-radius: 12px;
+      padding: 12px 14px;
+      margin-bottom: 10px;
+    }
+    .vocab-top { display: flex; justify-content: space-between; align-items: center; }
+    .vocab-word { font-size: 17px; font-weight: 700; color: var(--primary); }
+    .vocab-def { font-size: 14px; margin: 4px 0 6px; }
+    .vocab-ctx { font-size: 12px; color: var(--muted); }
+
+    .flashcard {
+      background: var(--card);
+      border: 1px solid var(--border);
+      border-radius: 18px;
+      padding: 24px 18px;
+      min-height: 220px;
+      display: flex;
+      flex-direction: column;
+      justify-content: center;
+      box-shadow: 0 2px 8px rgba(0,0,0,0.05);
+      margin-bottom: 14px;
+    }
+    .fc-word { font-size: 26px; font-weight: 800; text-align: center; color: var(--primary); margin-bottom: 12px; }
+    .fc-sent { font-size: 15px; color: var(--text); text-align: center; }
+    .fc-back {
+      display: none;
+      margin-top: 16px;
+      padding-top: 14px;
+      border-top: 1px dashed var(--border);
+      text-align: center;
+    }
+    .flashcard.flipped .fc-back { display: block; }
+    .fc-actions { display: flex; gap: 10px; }
+
+    nav {
+      position: fixed;
+      bottom: 0; left: 0; right: 0;
+      height: 60px;
+      background: var(--card);
+      border-top: 1px solid var(--border);
+      display: grid;
+      grid-template-columns: repeat(3, 1fr);
+      z-index: 25;
+    }
+    nav button {
+      background: none;
+      border-radius: 0;
+      color: var(--muted);
+      font-size: 13px;
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      justify-content: center;
+      gap: 2px;
+    }
+    nav button.active { color: var(--primary); font-weight: 700; background: var(--primary-soft); }
+  </style>
+</head>
+<body>
+  <header>
+    <span>Reddit 雙語學習 V2</span>
+    <span class="badge" id="vocab-count-badge">已存 0 字</span>
+  </header>
+
+  <main>
+    <section id="tab-read" class="tab-panel active">
+      <div class="box-card">
+        <span class="label-sm">Reddit 貼文網址（貼上後按匯入並翻譯）</span>
+        <div class="row-flex">
+          <input id="reddit-url-input" type="url" placeholder="https://www.reddit.com/r/..." />
+          <button class="btn-primary" id="fetch-btn" onclick="fetchRedditPost()">匯入</button>
+        </div>
+        <div class="status-msg" id="fetch-status">尚未匯入網址，目前顯示示範段落。</div>
+      </div>
+
+      <details>
+        <summary>⚙️ 後端 Worker 設定與手動貼上備援</summary>
+        <span class="label-sm" style="margin-top:10px;">Cloudflare Worker 網址</span>
+        <div class="row-flex">
+          <input id="worker-url-input" type="url" placeholder="https://xxx.workers.dev" />
+          <button class="btn-secondary" onclick="saveWorkerUrl()">儲存</button>
+        </div>
+
+        <hr style="border:none; border-top:1px solid var(--border); margin:14px 0;" />
+        <span class="label-sm">手動新增雙語段落（抓文受阻時備用）</span>
+        <textarea id="custom-en" rows="2" placeholder="貼上英文段落..."></textarea>
+        <textarea id="custom-zh" rows="2" placeholder="貼上對應中文翻譯..."></textarea>
+        <button class="btn-primary" style="margin-top:8px;" onclick="addCustomBlock()">加入閱讀區</button>
+      </details>
+
+      <div id="read-container"></div>
+    </section>
+
+    <section id="tab-vocab" class="tab-panel">
+      <div style="display:flex; justify-content:space-between; align-items:center; margin-bottom:12px; gap:8px;">
+        <button class="btn-secondary" onclick="exportVocab()">複製 JSON 備份</button>
+        <button class="btn-danger-sm" onclick="clearVocab()">清空字庫</button>
+      </div>
+      <div id="vocab-list"></div>
+    </section>
+
+    <section id="tab-review" class="tab-panel">
+      <div id="review-area"></div>
+    </section>
+  </main>
+
+  <div id="lookup-sheet">
+    <div class="lookup-head">
+      <span class="lookup-word" id="sheet-word">-</span>
+      <button class="btn-secondary" style="padding:5px 10px; font-size:12px;" onclick="closeSheet()">關閉</button>
+    </div>
+    <div class="lookup-zh" id="sheet-zh">查詢中...</div>
+    <div class="lookup-def" id="sheet-def"></div>
+    <div class="lookup-sentence" id="sheet-sentence"></div>
+    <button class="btn-primary" style="width:100%;" onclick="saveCurrentWord()">存入單字庫</button>
+  </div>
+
+  <nav>
+    <button id="nav-read" class="active" onclick="switchTab('read')">📖 雙語閱讀</button>
+    <button id="nav-vocab" onclick="switchTab('vocab')">📚 單字庫</button>
+    <button id="nav-review" onclick="switchTab('review')">🃏 翻牌複習</button>
+  </nav>
+
+  <script>
+    const STORAGE_KEY = 'reddit_vocab_v1';
+    const WORKER_KEY = 'reddit_worker_url_v1';
+    const DEFAULT_BLOCKS = [
+      {
+        en: "Honestly, I used to procrastinate every single night until I started setting a ten-minute timer.",
+        zh: "老實說，我以前每天晚上都會拖延，直到我開始設定十分鐘計時器。"
+      },
+      {
+        en: "That advice sounds trivial at first, but it completely changed my routine.",
+        zh: "這建議聽起來一開始很微不足道，但它徹底改變了我的作息。"
+      },
+      {
+        en: "If a habit feels overwhelming, shrink it down until it takes almost zero effort.",
+        zh: "如果一個習慣讓人覺得很有壓力，就把它縮小到幾乎不用花什麼力氣。"
+      }
+    ];
+
+    let blocks = [...DEFAULT_BLOCKS];
+    let vocab = loadVocab();
+    let workerUrl = localStorage.getItem(WORKER_KEY) || '';
+    let currentSelection = null;
+    let reviewQueue = [];
+    let currentCard = null;
+
+    document.getElementById('worker-url-input').value = workerUrl;
+
+    function loadVocab() {
+      try { return JSON.parse(localStorage.getItem(STORAGE_KEY) || '[]'); }
+      catch { return []; }
+    }
+
+    function saveVocabToStorage() {
+      localStorage.setItem(STORAGE_KEY, JSON.stringify(vocab));
+      updateBadge();
+    }
+
+    function updateBadge() {
+      document.getElementById('vocab-count-badge').textContent = `已存 ${vocab.length} 字`;
+    }
+
+    function saveWorkerUrl() {
+      workerUrl = document.getElementById('worker-url-input').value.trim().replace(/\/+$/, '');
+      localStorage.setItem(WORKER_KEY, workerUrl);
+      alert(workerUrl ? '已儲存 Worker 網址！' : '已清除 Worker 網址');
+    }
+
+    function setStatus(msg, isErr = false) {
+      const el = document.getElementById('fetch-status');
+      el.textContent = msg;
+      el.className = isErr ? 'status-msg err' : 'status-msg';
+    }
+
+    async function fetchRedditPost() {
+      const redditUrl = document.getElementById('reddit-url-input').value.trim();
+      if (!workerUrl) {
+        setStatus('請先展開上方「後端 Worker 設定」填入並儲存你的 Worker 網址。', true);
+        return;
+      }
+      if (!redditUrl) {
+        setStatus('請先貼上 Reddit 貼文網址。', true);
+        return;
+      }
+
+      const btn = document.getElementById('fetch-btn');
+      btn.disabled = true;
+      setStatus('正在抓取 Reddit 貼文並翻譯成繁體中文...');
+
+      try {
+        const res = await fetch(`${workerUrl}/?action=post&url=${encodeURIComponent(redditUrl)}`);
+        const data = await res.json();
+        if (!res.ok || !Array.isArray(data.blocks)) {
+          throw new Error(data.error || '無法取得雙語內容');
+        }
+        blocks = data.blocks;
+        renderReadBlocks();
+        setStatus(`已載入：${data.title}（共 ${blocks.length} 段雙語）`);
+      } catch (err) {
+        setStatus(err.message, true);
+      } finally {
+        btn.disabled = false;
+      }
+    }
+
+    function switchTab(tabName) {
+      document.querySelectorAll('.tab-panel').forEach(el => el.classList.remove('active'));
+      document.querySelectorAll('nav button').forEach(btn => btn.classList.remove('active'));
+      document.getElementById(`tab-${tabName}`).classList.add('active');
+      document.getElementById(`nav-${tabName}`).classList.add('active');
+      closeSheet();
+
+      if (tabName === 'vocab') renderVocabList();
+      if (tabName === 'review') initReviewQueue();
+    }
+
+    function renderReadBlocks() {
+      const container = document.getElementById('read-container');
+      container.innerHTML = '';
+
+      blocks.forEach((b) => {
+        const card = document.createElement('div');
+        card.className = 'block-card';
+
+        const enDiv = document.createElement('div');
+        enDiv.className = 'en-text';
+
+        const sentences = b.en.match(/[^.!?]+[.!?]*\s*/g) || [b.en];
+        sentences.forEach(sent => {
+          const cleanSent = sent.trim();
+          const tokens = sent.split(/(\s+|[.,!?;:"()]+)/);
+          tokens.forEach(tok => {
+            if (/^[A-Za-z'-]+$/.test(tok)) {
+              const span = document.createElement('span');
+              span.className = 'word-token';
+              span.textContent = tok;
+              span.onclick = (e) => {
+                e.stopPropagation();
+                onWordClick(span, tok, cleanSent);
+              };
+              enDiv.appendChild(span);
+            } else {
+              enDiv.appendChild(document.createTextNode(tok));
+            }
+          });
+        });
+
+        const zhDiv = document.createElement('div');
+        zhDiv.className = 'zh-text';
+        zhDiv.textContent = b.zh;
+
+        card.appendChild(enDiv);
+        card.appendChild(zhDiv);
+        container.appendChild(card);
+      });
+    }
+
+    async function onWordClick(spanEl, rawWord, sentence) {
+      document.querySelectorAll('.word-token.selected').forEach(el => el.classList.remove('selected'));
+      spanEl.classList.add('selected');
+
+      const cleanWord = rawWord.toLowerCase().replace(/^[^a-z]+|[^a-z]+$/g, '');
+      currentSelection = {
+        word: cleanWord,
+        displayWord: rawWord,
+        zh: '查詢中...',
+        enDef: '',
+        sentence
+      };
+
+      document.getElementById('sheet-word').textContent = rawWord;
+      document.getElementById('sheet-zh').textContent = '查詢中文釋義中...';
+      document.getElementById('sheet-def').textContent = '';
+      document.getElementById('sheet-sentence').textContent = `原句：${sentence}`;
+      document.getElementById('lookup-sheet').classList.add('open');
+
+      if (!workerUrl) {
+        currentSelection.zh = '未設定 Worker，可先直接存入搭配原句背誦';
+        document.getElementById('sheet-zh').textContent = currentSelection.zh;
+        return;
+      }
+
+      try {
+        const res = await fetch(`${workerUrl}/?action=dict&word=${encodeURIComponent(cleanWord)}`);
+        const data = await res.json();
+        if (!res.ok) throw new Error('dict error');
+        currentSelection.zh = data.zh || '查無中文釋義';
+        currentSelection.enDef = data.enDef || '';
+      } catch {
+        currentSelection.zh = '查義逾時，可直接存入並搭配原句記憶';
+      }
+
+      if (currentSelection && currentSelection.word === cleanWord) {
+        document.getElementById('sheet-zh').textContent = currentSelection.zh;
+        document.getElementById('sheet-def').textContent = currentSelection.enDef;
+      }
+    }
+
+    function closeSheet() {
+      document.getElementById('lookup-sheet').classList.remove('open');
+      document.querySelectorAll('.word-token.selected').forEach(el => el.classList.remove('selected'));
+    }
+
+    function saveCurrentWord() {
+      if (!currentSelection) return;
+      const combinedDef = currentSelection.enDef
+        ? `${currentSelection.zh}｜${currentSelection.enDef}`
+        : currentSelection.zh;
+
+      const exists = vocab.some(v => v.word === currentSelection.word && v.sentence === currentSelection.sentence);
+      if (!exists) {
+        vocab.unshift({
+          id: Date.now(),
+          word: currentSelection.word,
+          displayWord: currentSelection.displayWord,
+          definition: combinedDef,
+          sentence: currentSelection.sentence
+        });
+        saveVocabToStorage();
+      }
+      closeSheet();
+    }
+
+    function addCustomBlock() {
+      const en = document.getElementById('custom-en').value.trim();
+      const zh = document.getElementById('custom-zh').value.trim();
+      if (!en) return;
+      blocks.unshift({ en, zh: zh || '（未提供中文翻譯）' });
+      document.getElementById('custom-en').value = '';
+      document.getElementById('custom-zh').value = '';
+      renderReadBlocks();
+    }
+
+    function renderVocabList() {
+      const list = document.getElementById('vocab-list');
+      if (vocab.length === 0) {
+        list.innerHTML = '<div class="block-card" style="color:var(--muted); text-align:center;">還沒有存單字，去「雙語閱讀」點選不會的字吧！</div>';
+        return;
+      }
+      list.innerHTML = vocab.map(item => `
+        <div class="vocab-item">
+          <div class="vocab-top">
+            <span class="vocab-word">${item.displayWord || item.word}</span>
+            <button class="btn-danger-sm" onclick="deleteWord(${item.id})">刪除</button>
+          </div>
+          <div class="vocab-def">${item.definition}</div>
+          <div class="vocab-ctx">${item.sentence}</div>
+        </div>
+      `).join('');
+    }
+
+    function deleteWord(id) {
+      vocab = vocab.filter(v => v.id !== id);
+      saveVocabToStorage();
+      renderVocabList();
+    }
+
+    function clearVocab() {
+      if (!confirm('確定要清空所有已存單字嗎？')) return;
+      vocab = [];
+      saveVocabToStorage();
+      renderVocabList();
+    }
+
+    function exportVocab() {
+      const text = JSON.stringify(vocab, null, 2);
+      navigator.clipboard?.writeText(text).then(() => {
+        alert('已將單字庫 JSON 複製到剪貼簿！');
+      }).catch(() => {
+        prompt('請手動複製以下 JSON：', text);
+      });
+    }
+
+    function initReviewQueue() {
+      reviewQueue = [...vocab];
+      nextCard();
+    }
+
+    function nextCard() {
+      const area = document.getElementById('review-area');
+      if (reviewQueue.length === 0) {
+        area.innerHTML = '<div class="block-card" style="text-align:center; padding:30px 16px;">目前沒有待複習單字，或這輪已經全部刷完囉！</div>';
+        return;
+      }
+      currentCard = reviewQueue.shift();
+      area.innerHTML = `
+        <div class="flashcard" id="fc" onclick="this.classList.toggle('flipped')">
+          <div class="fc-word">${currentCard.displayWord || currentCard.word}</div>
+          <div class="fc-sent">${currentCard.sentence}</div>
+          <div class="fc-back">
+            <div style="font-weight:700; margin-bottom:6px;">${currentCard.definition}</div>
+            <div style="font-size:12px; color:var(--muted);">點擊卡片可翻面／收合</div>
+          </div>
+        </div>
+        <div class="fc-actions">
+          <button class="btn-warn" onclick="handleReview(false)">再練一次</button>
+          <button class="btn-success" onclick="handleReview(true)">記住了</button>
+        </div>
+      `;
+    }
+
+    function handleReview(known) {
+      if (!known && currentCard) {
+        reviewQueue.push(currentCard);
+      }
+      nextCard();
+    }
+
+    updateBadge();
+    renderReadBlocks();
+  </script>
+</body>
+</html>
