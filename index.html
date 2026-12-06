@@ -458,6 +458,17 @@
       window.speechSynthesis.speak(utter);
     }
 
+    // Fetch helper with timeout
+    async function fetchWithTimeout(url, ms = 5000) {
+      const ctrl = new AbortController();
+      const timer = setTimeout(() => ctrl.abort(), ms);
+      try {
+        return await fetch(url, { signal: ctrl.signal });
+      } finally {
+        clearTimeout(timer);
+      }
+    }
+
     // Live Feed Fetch from Cloudflare Worker
     async function fetchLiveFeed() {
       const statusEl = document.getElementById("feed-status");
@@ -467,8 +478,8 @@
       }
       statusEl.textContent = "🔄 抓取鳴潮/絕區零中…";
       try {
-        const res = await fetch(`${state.workerUrl}/feed?subs=${encodeURIComponent(SUBREDDITS)}`);
-        if (!res.ok) throw new Error("Worker HTTP " + res.status);
+        const res = await fetchWithTimeout(`${state.workerUrl}/feed?subs=${encodeURIComponent(SUBREDDITS)}`, 7000);
+        if (!res.ok) throw new Error("HTTP " + res.status);
         const data = await res.json();
         if (data && Array.isArray(data.posts) && data.posts.length > 0) {
           const customPosts = state.posts.filter(p => String(p.id).startsWith("custom-"));
@@ -478,10 +489,10 @@
           statusEl.className = "text-[11px] px-2 py-0.5 rounded-full bg-emerald-100 text-emerald-800 font-medium";
           renderPost();
         } else {
-          throw new Error("Empty feed");
+          throw new Error("看板暫無資料");
         }
       } catch (e) {
-        statusEl.textContent = "🟡 範例模式（部署至 GitHub Pages 後連線）";
+        statusEl.textContent = `🟡 範例模式（${e.name === "AbortError" ? "連線逾時" : e.message}）`;
         statusEl.className = "text-[11px] px-2 py-0.5 rounded-full bg-amber-100 text-amber-800";
       }
     }
@@ -670,25 +681,40 @@
       renderLookupSheet(displayWord || entry.word, entry);
       renderPost();
 
-      if (needsRemote && state.workerUrl) {
-        try {
-          const res = await fetch(`${state.workerUrl}/lookup?word=${encodeURIComponent(lower)}&sentence=${encodeURIComponent(sentence || entry.sentence || "")}`);
-          if (res.ok) {
-            const data = await res.json();
-            if (data && data.zh) {
-              entry.pos = data.pos || entry.pos;
-              entry.meaning = data.zh;
-              saveStorage();
-              if (state.selectedWord === lower) {
-                renderLookupSheet(displayWord || entry.word, entry);
+      if (needsRemote) {
+        let translated = false;
+        if (state.workerUrl) {
+          try {
+            const res = await fetchWithTimeout(`${state.workerUrl}/lookup?word=${encodeURIComponent(lower)}&sentence=${encodeURIComponent(sentence || entry.sentence || "")}`, 4000);
+            if (res.ok) {
+              const data = await res.json();
+              if (data && data.zh && !data.zh.includes("暫時無法")) {
+                entry.pos = data.pos || entry.pos;
+                entry.meaning = data.zh;
+                translated = true;
               }
             }
-          }
-        } catch (e) {
-          if (entry.meaning.includes("查詢")) {
-            entry.meaning = "已收錄（目前為離線模式，無法即時翻譯）";
-            if (state.selectedWord === lower) renderLookupSheet(displayWord || entry.word, entry);
-          }
+          } catch (e) {}
+        }
+        if (!translated) {
+          try {
+            const mmRes = await fetchWithTimeout(`https://api.mymemory.translated.net/get?q=${encodeURIComponent(lower)}&langpair=en|zh-TW`, 4000);
+            if (mmRes.ok) {
+              const mmData = await mmRes.json();
+              const mmText = mmData?.responseData?.translatedText;
+              if (mmText) {
+                entry.meaning = mmText;
+                translated = true;
+              }
+            }
+          } catch (e) {}
+        }
+        if (!translated && entry.meaning.includes("查詢")) {
+          entry.meaning = "暫時無法取得翻譯（請檢查網路或 Worker）";
+        }
+        saveStorage();
+        if (state.selectedWord === lower) {
+          renderLookupSheet(displayWord || entry.word, entry);
         }
       }
     }
