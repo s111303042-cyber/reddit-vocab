@@ -95,10 +95,15 @@
 
     <!-- In-Feed Quiz Card (Hidden by default, pops between posts) -->
     <section id="quiz-card" class="hidden bg-white rounded-2xl border-2 border-indigo-200 shadow-sm p-5 space-y-4">
-      <div class="flex items-center justify-between">
-        <span class="inline-flex items-center gap-1.5 text-xs font-semibold px-2.5 py-1 rounded-full bg-indigo-100 text-indigo-700">
-          ⚡ 5 秒語境回想（免切頁面複習）
-        </span>
+      <div class="flex items-center justify-between gap-2 flex-wrap">
+        <div class="flex items-center gap-2">
+          <span id="quiz-mode-badge" class="inline-flex items-center gap-1.5 text-xs font-semibold px-2.5 py-1 rounded-full bg-indigo-100 text-indigo-700">
+            ⚡ 5 秒語境回想
+          </span>
+          <button id="btn-quiz-speak" type="button" class="text-xs font-medium px-2.5 py-1 rounded-full bg-slate-100 hover:bg-slate-200 text-slate-700 transition">
+            🔊 聽發音
+          </button>
+        </div>
         <button id="btn-skip-quiz" type="button" class="text-xs text-slate-400 hover:text-slate-600">跳過這題 →</button>
       </div>
       <p id="quiz-sentence" class="text-base leading-relaxed text-slate-800 font-medium bg-slate-50 p-3.5 rounded-xl border border-slate-100"></p>
@@ -739,7 +744,13 @@
       document.getElementById("lookup-sheet").classList.remove("hidden");
     }
 
-    // In-Feed Quiz logic
+    // In-Feed Quiz logic (Bidirectional: en2zh + audio cloze)
+    let activeQuizWord = null;
+
+    function isValidMeaning(m) {
+      return m && !m.includes("查詢") && !m.includes("暫時無法") && !m.includes("離線");
+    }
+
     function tryShowQuiz() {
       const candidates = Object.values(state.vocab).filter(v => (v.level === 1 || v.level === 2) && v.sentence);
       if (candidates.length === 0) return false;
@@ -748,22 +759,56 @@
       const regex = new RegExp(`\\b${target.word}\\b`, "i");
       if (!regex.test(target.sentence)) return false;
 
-      const blanked = target.sentence.replace(regex, "______");
-      document.getElementById("quiz-sentence").textContent = blanked;
+      activeQuizWord = target.word;
+      const canDoEn2Zh = isValidMeaning(target.meaning);
+      const mode = (canDoEn2Zh && Math.random() < 0.55) ? "en2zh" : "cloze";
 
-      const distractorPool = Object.keys(MINI_DICT).filter(w => w !== target.word);
-      const distractors = distractorPool.sort(() => 0.5 - Math.random()).slice(0, 2);
-      const options = [target.word, ...distractors].sort(() => 0.5 - Math.random());
-
+      const badge = document.getElementById("quiz-mode-badge");
+      const sentEl = document.getElementById("quiz-sentence");
       const optContainer = document.getElementById("quiz-options");
       const fb = document.getElementById("quiz-feedback");
       fb.classList.add("hidden");
 
-      optContainer.innerHTML = options.map(opt =>
-        `<button type="button" class="quiz-opt py-2.5 px-3 rounded-xl border border-slate-200 text-sm font-semibold text-slate-700 hover:bg-indigo-50 hover:border-indigo-300 transition" data-opt="${opt}" data-ans="${target.word}">
-          ${opt}
-        </button>`
-      ).join("");
+      if (mode === "en2zh") {
+        badge.textContent = "📖 看原句選中文";
+        sentEl.innerHTML = target.sentence.replace(regex, m =>
+          `<mark class="bg-indigo-100 text-indigo-900 font-bold px-1.5 py-0.5 rounded">${m}</mark>`
+        );
+
+        const userMeanings = Object.values(state.vocab)
+          .filter(v => v.word !== target.word && isValidMeaning(v.meaning) && v.meaning !== target.meaning)
+          .map(v => v.meaning);
+        const dictMeanings = Object.entries(MINI_DICT)
+          .filter(([w, d]) => w !== target.word && d.zh !== target.meaning)
+          .map(([, d]) => d.zh);
+        const pool = [...new Set([...userMeanings, ...dictMeanings])];
+        const distractors = pool.sort(() => 0.5 - Math.random()).slice(0, 2);
+        const options = [target.meaning, ...distractors].sort(() => 0.5 - Math.random());
+
+        optContainer.innerHTML = options.map(opt =>
+          `<button type="button" class="quiz-opt py-2.5 px-3 rounded-xl border border-slate-200 text-xs sm:text-sm font-semibold text-slate-700 hover:bg-indigo-50 hover:border-indigo-300 transition text-left sm:text-center" data-opt="${opt.replace(/"/g, "&quot;")}" data-ans="${target.meaning.replace(/"/g, "&quot;")}" data-word="${target.word}" data-mode="en2zh">
+            ${opt}
+          </button>`
+        ).join("");
+      } else {
+        badge.textContent = "🎧 聽音＋原句挖空";
+        sentEl.textContent = target.sentence.replace(regex, "______");
+
+        const userWords = Object.values(state.vocab)
+          .filter(v => v.word !== target.word)
+          .sort((a, b) => (a.level === target.level ? -1 : 1))
+          .map(v => v.word);
+        const dictWords = Object.keys(MINI_DICT).filter(w => w !== target.word);
+        const pool = [...new Set([...userWords, ...dictWords])];
+        const distractors = pool.sort(() => 0.5 - Math.random()).slice(0, 2);
+        const options = [target.word, ...distractors].sort(() => 0.5 - Math.random());
+
+        optContainer.innerHTML = options.map(opt =>
+          `<button type="button" class="quiz-opt py-2.5 px-3 rounded-xl border border-slate-200 text-sm font-semibold text-slate-700 hover:bg-indigo-50 hover:border-indigo-300 transition" data-opt="${opt}" data-ans="${target.word}" data-word="${target.word}" data-mode="cloze">
+            ${opt}
+          </button>`
+        ).join("");
+      }
 
       document.getElementById("quiz-card").classList.remove("hidden");
       return true;
@@ -842,16 +887,18 @@
       if (qOpt) {
         const chosen = qOpt.dataset.opt;
         const ans = qOpt.dataset.ans;
+        const targetWord = qOpt.dataset.word;
+        const mode = qOpt.dataset.mode;
         const fb = document.getElementById("quiz-feedback");
         fb.classList.remove("hidden");
         if (chosen === ans) {
           qOpt.classList.add("bg-emerald-100", "border-emerald-500", "text-emerald-800");
-          if (state.vocab[ans] && state.vocab[ans].level < 3) {
-            state.vocab[ans].level += 1;
+          if (state.vocab[targetWord] && state.vocab[targetWord].level < 3) {
+            state.vocab[targetWord].level += 1;
             saveStorage();
             updateBadge();
           }
-          fb.textContent = `答對了！「${ans}」自動升級！`;
+          fb.textContent = `答對了！「${targetWord}」自動升級！`;
           fb.className = "text-xs font-semibold text-emerald-700";
           setTimeout(() => {
             document.getElementById("quiz-card").classList.add("hidden");
@@ -859,7 +906,10 @@
           }, 900);
         } else {
           qOpt.classList.add("bg-rose-50", "border-rose-300", "text-rose-700");
-          fb.textContent = `再試一次，想想語境意思：${state.vocab[ans]?.meaning || ""}`;
+          const hint = mode === "en2zh"
+            ? `提示：可以點上方 🔊 聽「${targetWord}」的發音再回想一下`
+            : `提示：這個字在這句的意思是「${state.vocab[targetWord]?.meaning || ""}」`;
+          fb.textContent = hint;
           fb.className = "text-xs font-medium text-rose-600";
         }
         return;
@@ -928,6 +978,10 @@
     document.getElementById("btn-next-post").addEventListener("click", () => {
       const shown = document.getElementById("quiz-card").classList.contains("hidden") && tryShowQuiz();
       if (!shown) advancePost();
+    });
+
+    document.getElementById("btn-quiz-speak").addEventListener("click", () => {
+      if (activeQuizWord) speakText(activeQuizWord, 0.9);
     });
 
     document.getElementById("btn-skip-quiz").addEventListener("click", () => {
