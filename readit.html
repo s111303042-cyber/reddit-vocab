@@ -1,0 +1,1055 @@
+<!DOCTYPE html>
+<html lang="zh-Hant">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no" />
+  <title>Readit 沉浸式英文學習閱讀器</title>
+  <script src="https://cdn.tailwindcss.com/3.4.17"></script>
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&display=swap" rel="stylesheet" />
+  <style>
+    body {
+      font-family: 'Inter', -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, "Noto Sans TC", sans-serif;
+      -webkit-tap-highlight-color: transparent;
+    }
+    .word-token {
+      display: inline;
+      cursor: pointer;
+      border-radius: 4px;
+      padding: 1px 2px;
+      transition: background-color 0.15s ease, color 0.15s ease;
+    }
+    .word-token:hover {
+      background-color: rgba(99, 102, 241, 0.12);
+    }
+    .word-token:active {
+      background-color: rgba(99, 102, 241, 0.25);
+    }
+    .word-lv1 {
+      background-color: #fef3c7;
+      border-bottom: 2px solid #f59e0b;
+      color: #92400e;
+    }
+    .word-lv2 {
+      background-color: #d1fae5;
+      border-bottom: 2px solid #10b981;
+      color: #065f46;
+    }
+    .word-active {
+      background-color: #e0e7ff !important;
+      outline: 2px solid #6366f1;
+      color: #312e81 !important;
+    }
+    @keyframes slideUp {
+      from { transform: translateY(100%); opacity: 0; }
+      to { transform: translateY(0); opacity: 1; }
+    }
+    .animate-slide-up {
+      animation: slideUp 0.2s ease-out forwards;
+    }
+  </style>
+</head>
+<body class="bg-slate-50 text-slate-800 min-h-screen pb-28">
+
+  <!-- Top Navigation -->
+  <header class="sticky top-0 z-30 bg-white/95 backdrop-blur border-b border-slate-200">
+    <div class="max-w-2xl mx-auto px-4 h-14 flex items-center justify-between gap-2">
+      <div class="flex items-center gap-2 min-w-0">
+        <span class="inline-flex items-center justify-center w-8 h-8 rounded-lg bg-indigo-600 text-white font-bold text-sm shrink-0">R</span>
+        <h1 class="font-bold text-slate-900 text-base truncate">Readit 英文</h1>
+      </div>
+      <div class="flex items-center gap-1.5 shrink-0">
+        <button id="btn-chill-mode" type="button"
+          class="px-2.5 py-1.5 rounded-full text-xs font-medium border border-slate-200 bg-slate-100 text-slate-700 hover:bg-slate-200 transition flex items-center gap-1">
+          <span>🔋</span><span>省電短文</span>
+        </button>
+        <button id="btn-open-paste" type="button"
+          class="px-2.5 py-1.5 rounded-full text-xs font-medium border border-slate-200 bg-white text-slate-700 hover:bg-slate-100 transition">
+          ＋貼上文章
+        </button>
+        <button id="btn-open-vocab" type="button"
+          class="px-2.5 py-1.5 rounded-full text-xs font-semibold bg-indigo-50 text-indigo-700 border border-indigo-200 hover:bg-indigo-100 transition flex items-center gap-1">
+          <span>單字庫</span>
+          <span id="vocab-badge" class="inline-flex items-center justify-center px-1.5 py-0.5 text-[11px] rounded-full bg-indigo-600 text-white">0</span>
+        </button>
+      </div>
+    </div>
+  </header>
+
+  <!-- Main Content -->
+  <main class="max-w-2xl mx-auto px-4 pt-4 space-y-4">
+
+    <!-- Status / Tip Bar -->
+    <div class="flex items-center justify-between text-xs text-slate-500 px-1 gap-2 flex-wrap">
+      <div class="flex items-center gap-2.5">
+        <span class="inline-flex items-center gap-1"><span class="w-2.5 h-2.5 rounded-sm bg-amber-300 inline-block"></span> Lv.1 觀察</span>
+        <span class="inline-flex items-center gap-1"><span class="w-2.5 h-2.5 rounded-sm bg-emerald-300 inline-block"></span> Lv.2 熟面孔</span>
+        <span id="feed-status" class="text-[11px] px-2 py-0.5 rounded-full bg-slate-200/70 text-slate-600">載入看板中…</span>
+      </div>
+      <div class="flex items-center gap-2">
+        <button id="btn-refresh-feed" type="button" class="text-[11px] text-indigo-600 hover:underline font-medium">🔄 更新看板</button>
+        <span id="feed-progress" class="font-medium text-slate-600">1 / 4</span>
+      </div>
+    </div>
+
+    <!-- In-Feed Quiz Card (Hidden by default, pops between posts) -->
+    <section id="quiz-card" class="hidden bg-white rounded-2xl border-2 border-indigo-200 shadow-sm p-5 space-y-4">
+      <div class="flex items-center justify-between">
+        <span class="inline-flex items-center gap-1.5 text-xs font-semibold px-2.5 py-1 rounded-full bg-indigo-100 text-indigo-700">
+          ⚡ 5 秒語境回想（免切頁面複習）
+        </span>
+        <button id="btn-skip-quiz" type="button" class="text-xs text-slate-400 hover:text-slate-600">跳過這題 →</button>
+      </div>
+      <p id="quiz-sentence" class="text-base leading-relaxed text-slate-800 font-medium bg-slate-50 p-3.5 rounded-xl border border-slate-100"></p>
+      <div id="quiz-options" class="grid grid-cols-1 sm:grid-cols-3 gap-2"></div>
+      <p id="quiz-feedback" class="text-xs font-medium hidden"></p>
+    </section>
+
+    <!-- Post Reader Card -->
+    <article id="post-card" class="bg-white rounded-2xl border border-slate-200 shadow-sm overflow-hidden">
+      <!-- Post Meta -->
+      <div class="px-5 pt-4 pb-3 border-b border-slate-100 flex items-center justify-between gap-2">
+        <div class="flex items-center gap-2 flex-wrap">
+          <span id="post-sub" class="text-xs font-semibold px-2.5 py-0.5 rounded-full bg-orange-50 text-orange-700 border border-orange-200"></span>
+          <span id="post-tag" class="text-[11px] px-2 py-0.5 rounded-full bg-slate-100 text-slate-600"></span>
+        </div>
+        <button id="btn-speak-post" type="button"
+          class="text-xs font-medium text-indigo-600 hover:text-indigo-800 bg-indigo-50 hover:bg-indigo-100 px-2.5 py-1 rounded-lg transition shrink-0">
+          🔊 朗讀全文
+        </button>
+      </div>
+
+      <!-- Pre-read Key Vocab Preview -->
+      <div id="preread-box" class="px-5 py-3 bg-slate-50/80 border-b border-slate-100">
+        <div class="flex items-center justify-between mb-1.5">
+          <span class="text-[11px] font-semibold uppercase tracking-wider text-slate-500">行前 3 秒核心生詞預覽</span>
+          <button id="btn-toggle-preread" type="button" class="text-[11px] text-indigo-600 hover:underline">收合</button>
+        </div>
+        <div id="preread-chips" class="flex flex-wrap gap-1.5"></div>
+      </div>
+
+      <!-- Post Title & Body -->
+      <div class="p-5 space-y-4">
+        <h2 id="post-title" class="text-lg sm:text-xl font-bold text-slate-900 leading-snug"></h2>
+        <div id="post-paragraphs" class="space-y-4"></div>
+      </div>
+
+      <!-- Top Comments Section -->
+      <div class="bg-slate-50/70 border-t border-slate-200 px-5 py-4 space-y-3">
+        <div class="flex items-center justify-between">
+          <h3 class="text-xs font-bold uppercase tracking-wider text-slate-500">💬 精選神回覆（口語實戰）</h3>
+        </div>
+        <div id="post-comments" class="space-y-3"></div>
+      </div>
+
+      <!-- Footer Action -->
+      <div class="px-5 py-3.5 bg-white border-t border-slate-100 flex items-center justify-between gap-3">
+        <button id="btn-prev-post" type="button"
+          class="px-3.5 py-2 rounded-xl text-sm font-medium border border-slate-200 text-slate-600 hover:bg-slate-50 transition">
+          ← 上一篇
+        </button>
+        <button id="btn-next-post" type="button"
+          class="flex-1 sm:flex-none px-5 py-2 rounded-xl text-sm font-semibold bg-indigo-600 text-white hover:bg-indigo-700 transition shadow-sm">
+          看懂了，下一篇 →
+        </button>
+      </div>
+    </article>
+
+  </main>
+
+  <!-- Floating Word Lookup Bottom Sheet -->
+  <div id="lookup-sheet" class="hidden fixed inset-x-0 bottom-0 z-40 px-3 pb-3 pointer-events-none">
+    <div class="max-w-2xl mx-auto bg-white rounded-2xl border border-slate-200 shadow-2xl p-4 pointer-events-auto animate-slide-up">
+      <div class="flex items-start justify-between gap-3">
+        <div>
+          <div class="flex items-center gap-2 flex-wrap">
+            <span id="lookup-word" class="text-xl font-bold text-slate-900"></span>
+            <span id="lookup-pos" class="text-xs px-2 py-0.5 rounded bg-slate-100 text-slate-600 font-medium"></span>
+            <span id="lookup-level-badge" class="text-xs px-2 py-0.5 rounded-full font-semibold"></span>
+          </div>
+          <p id="lookup-meaning" class="text-sm text-slate-700 mt-1 font-medium"></p>
+        </div>
+        <button id="btn-close-lookup" type="button" class="text-slate-400 hover:text-slate-600 p-1 text-lg leading-none">✕</button>
+      </div>
+
+      <p id="lookup-context" class="text-xs text-slate-500 mt-2 bg-slate-50 px-3 py-2 rounded-lg border border-slate-100 line-clamp-2"></p>
+
+      <div class="mt-3 flex items-center justify-between gap-2 flex-wrap">
+        <div class="flex items-center gap-1.5">
+          <button id="btn-speak-normal" type="button"
+            class="px-2.5 py-1.5 rounded-lg text-xs font-medium bg-slate-100 hover:bg-slate-200 text-slate-700 transition">
+            🔊 正常
+          </button>
+          <button id="btn-speak-slow" type="button"
+            class="px-2.5 py-1.5 rounded-lg text-xs font-medium bg-slate-100 hover:bg-slate-200 text-slate-700 transition">
+            🐢 0.85x
+          </button>
+        </div>
+        <div class="flex items-center gap-1.5">
+          <button id="btn-word-upgrade" type="button"
+            class="px-3 py-1.5 rounded-lg text-xs font-semibold bg-emerald-50 text-emerald-700 border border-emerald-200 hover:bg-emerald-100 transition">
+            ✅ 變熟面孔
+          </button>
+          <button id="btn-word-graduate" type="button"
+            class="px-3 py-1.5 rounded-lg text-xs font-semibold bg-indigo-600 text-white hover:bg-indigo-700 transition">
+            🎓 畢業
+          </button>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <!-- Vocab & Settings Modal -->
+  <div id="modal-vocab" class="hidden fixed inset-0 z-50 bg-slate-900/50 backdrop-blur-xs flex items-end sm:items-center justify-center p-0 sm:p-4">
+    <div class="bg-white w-full sm:max-w-lg rounded-t-2xl sm:rounded-2xl shadow-2xl max-h-[85vh] flex flex-col overflow-hidden">
+      <div class="px-5 py-4 border-b border-slate-200 flex items-center justify-between">
+        <h2 class="font-bold text-slate-900">單字生命週期 &amp; 連線設定</h2>
+        <button id="btn-close-vocab" type="button" class="text-slate-400 hover:text-slate-600 text-lg">✕</button>
+      </div>
+
+      <!-- Filter Tabs -->
+      <div class="px-5 pt-3 pb-2 border-b border-slate-100 flex items-center gap-2 text-xs">
+        <button data-vtab="1" class="vtab-btn px-3 py-1.5 rounded-full font-semibold bg-amber-100 text-amber-800">Lv.1 觀察中</button>
+        <button data-vtab="2" class="vtab-btn px-3 py-1.5 rounded-full font-medium bg-slate-100 text-slate-600">Lv.2 熟面孔</button>
+        <button data-vtab="3" class="vtab-btn px-3 py-1.5 rounded-full font-medium bg-slate-100 text-slate-600">Lv.3 已畢業</button>
+      </div>
+
+      <!-- Vocab List -->
+      <div id="vocab-list" class="p-5 overflow-y-auto space-y-2.5 flex-1"></div>
+
+      <!-- Backup & Worker Config Footer -->
+      <div class="px-5 py-3.5 bg-slate-50 border-t border-slate-200 space-y-2.5">
+        <div>
+          <label for="input-worker-url" class="block text-[11px] font-semibold text-slate-500 mb-1">Cloudflare Worker 網址（已預填你的網址）</label>
+          <div class="flex items-center gap-2">
+            <input id="input-worker-url" type="url" placeholder="https://reddit-bilingual-api.s111303042.workers.dev"
+              class="flex-1 text-xs px-3 py-2 rounded-lg border border-slate-300 bg-white focus:outline-none focus:ring-2 focus:ring-indigo-500" />
+            <button id="btn-save-worker" type="button"
+              class="px-3 py-2 rounded-lg text-xs font-semibold bg-slate-800 text-white hover:bg-slate-900 shrink-0">
+              儲存
+            </button>
+          </div>
+        </div>
+        <div class="flex items-center justify-between gap-2 text-xs">
+          <button id="btn-export-json" type="button" class="text-indigo-600 font-medium hover:underline">📋 複製 JSON 備份</button>
+          <button id="btn-toggle-import" type="button" class="text-slate-600 font-medium hover:underline">📥 匯入備份</button>
+        </div>
+        <div id="import-box" class="hidden space-y-2 pt-1">
+          <textarea id="textarea-import" rows="2" placeholder="貼上之前複製的 JSON 備份..."
+            class="w-full text-xs p-2 rounded-lg border border-slate-300"></textarea>
+          <button id="btn-confirm-import" type="button"
+            class="w-full py-1.5 rounded-lg text-xs font-semibold bg-indigo-600 text-white">確認還原單字庫</button>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <!-- Paste Custom Text Modal -->
+  <div id="modal-paste" class="hidden fixed inset-0 z-50 bg-slate-900/50 backdrop-blur-xs flex items-end sm:items-center justify-center p-0 sm:p-4">
+    <div class="bg-white w-full sm:max-w-lg rounded-t-2xl sm:rounded-2xl shadow-2xl p-5 space-y-3">
+      <div class="flex items-center justify-between">
+        <h2 class="font-bold text-slate-900">貼上任意英文文章或 Reddit 貼文</h2>
+        <button id="btn-close-paste" type="button" class="text-slate-400 hover:text-slate-600 text-lg">✕</button>
+      </div>
+      <input id="input-custom-title" type="text" placeholder="標題（選填，例如：自訂閱讀練習）"
+        class="w-full text-sm px-3 py-2 rounded-xl border border-slate-300 focus:outline-none focus:ring-2 focus:ring-indigo-500" />
+      <textarea id="textarea-custom-body" rows="5" placeholder="把你在別處看到的英文段落貼在這裡，立刻使用點字即查與單字追蹤..."
+        class="w-full text-sm px-3 py-2 rounded-xl border border-slate-300 focus:outline-none focus:ring-2 focus:ring-indigo-500"></textarea>
+      <button id="btn-submit-paste" type="button"
+        class="w-full py-2.5 rounded-xl text-sm font-semibold bg-indigo-600 text-white hover:bg-indigo-700 transition">
+        開始沉浸閱讀
+      </button>
+    </div>
+  </div>
+
+  <!-- Toast Notification -->
+  <div id="toast" class="hidden fixed top-16 left-1/2 -translate-x-1/2 z-50 bg-slate-900 text-white text-xs font-medium px-4 py-2 rounded-full shadow-lg"></div>
+
+  <script>
+    const DEFAULT_WORKER_URL = "https://reddit-bilingual-api.s111303042.workers.dev";
+    const SUBREDDITS = "WutheringWaves,ZZZ_Discussion,ZenlessZoneZero";
+
+    // Built-in contextual dictionary for instant zero-latency hits
+    const MINI_DICT = {
+      procrastinate: { pos: "v.", zh: "拖延、一再耽擱" },
+      momentum: { pos: "n.", zh: "動力、衝勁、慣性" },
+      friction: { pos: "n.", zh: "摩擦力、阻礙（操作上的不順手）" },
+      trivial: { pos: "adj.", zh: "微不足道的、瑣碎的" },
+      overwhelmed: { pos: "adj.", zh: "不知所措的、負荷過重的" },
+      intuitive: { pos: "adj.", zh: "直覺的、一眼就懂的" },
+      subtle: { pos: "adj.", zh: "細微的、不明顯卻關鍵的" },
+      genuine: { pos: "adj.", zh: "真誠的、真實不造作的" },
+      binge: { pos: "v./n.", zh: "狂刷、一口氣沈迷做某事" },
+      retaining: { pos: "v.", zh: "記住、保留下來" },
+      compound: { pos: "v.", zh: "累積加乘、複利放大" },
+      dread: { pos: "v./n.", zh: "一想到就發怵、害怕面對" },
+      stumble: { pos: "v.", zh: "偶然遇到、磕磕絆絆" },
+      context: { pos: "n.", zh: "上下文、語境" },
+      relatable: { pos: "adj.", zh: "讓人很有共鳴的" },
+      sarcasm: { pos: "n.", zh: "反諷、說反話" },
+      workaround: { pos: "n.", zh: "變通解法、權宜之計" },
+      seamless: { pos: "adj.", zh: "無縫接軌的、絲滑流暢的" },
+      burnout: { pos: "n.", zh: "職業/學習倦怠、精力耗盡" }
+    };
+
+    // Fallback sample posts (used when offline or before Worker responds)
+    const SAMPLE_POSTS = [
+      {
+        id: "p1",
+        sub: "r/WutheringWaves",
+        chill: true,
+        tag: "⚡ 範例短文 · 35 字",
+        title: "Your future self is just watching memories of you right now.",
+        preread: [
+          { word: "trivial", hint: "微不足道的" },
+          { word: "dread", hint: "害怕面對" },
+          { word: "relatable", hint: "超有共鳴" }
+        ],
+        paragraphs: [
+          {
+            en: "Most of the trivial things we dread today will turn into funny stories we tell friends next year. Sometimes I put off starting a project just because the first step feels awkward.",
+            idioms: [{ phrase: "put off", zh: "拖延、往後推" }],
+            zh: "我們今天害怕面對的大多數瑣事，明年都會變成跟朋友聊天的趣事。有時候我會拖延開始一個計畫，只因為第一步感覺很彆扭。"
+          }
+        ],
+        comments: [
+          {
+            author: "u/late_night_tea",
+            en: "This is weirdly relatable. Once you figure out the first five minutes, the momentum takes over.",
+            idioms: [
+              { phrase: "figure out", zh: "搞定、摸清楚" },
+              { phrase: "take over", zh: "接管、自然帶動" }
+            ],
+            zh: "這莫名很有共鳴。一旦你搞定前五分鐘，慣性動力就會自己接手帶你往下走。"
+          }
+        ]
+      },
+      {
+        id: "p2",
+        sub: "r/ZZZ_Discussion",
+        chill: true,
+        tag: "⚡ 範例短文 · 52 字",
+        title: "TIL reading just 10 minutes a day in context beats memorizing 50 isolated flashcards.",
+        preread: [
+          { word: "retaining", hint: "記住、保留" },
+          { word: "context", hint: "語境" },
+          { word: "compound", hint: "複利累積" }
+        ],
+        paragraphs: [
+          {
+            en: "Researchers found that learners who stumble upon new words inside stories end up retaining them twice as long as people drilling word lists. Small daily habits compound quietly over time.",
+            idioms: [
+              { phrase: "stumble upon", zh: "偶然遇見" },
+              { phrase: "end up", zh: "結果最終…" }
+            ],
+            zh: "研究人員發現，在故事語境中偶然遇到生詞的學習者，記住單字的時間是死背單字表的人的兩倍。每天的小習慣會隨著時間悄悄複利累積。"
+          }
+        ],
+        comments: [
+          {
+            author: "u/taipei_walker",
+            en: "Can confirm. I picked up half my English vocabulary just from reading gaming forums.",
+            idioms: [{ phrase: "pick up", zh: "（自然地）學到、撿起來" }],
+            zh: "完全同意。我有一半的英文單字都是光靠逛遊戲論壇自然學來的。"
+          }
+        ]
+      },
+      {
+        id: "p3",
+        sub: "r/productivity",
+        chill: false,
+        tag: "📖 範例討論 · 95 字",
+        title: "Why removing tiny friction matters way more than willpower",
+        preread: [
+          { word: "friction", hint: "操作阻礙" },
+          { word: "overwhelmed", hint: "負荷過重" },
+          { word: "seamless", hint: "絲滑無縫" }
+        ],
+        paragraphs: [
+          {
+            en: "When an app forces you to copy, switch tabs, and paste every single word, your brain gets overwhelmed by tiny friction. You don't actually hate learning; you hate the boring mechanical chores.",
+            idioms: [{ phrase: "every single", zh: "每一個（強調繁瑣）" }],
+            zh: "當一個工具強迫你複製、切分頁、再貼上每一個單字時，大腦會被細碎的摩擦力壓垮。你並不是討厭學習，你討厭的是無聊的機械雜務。"
+          }
+        ],
+        comments: []
+      },
+      {
+        id: "p4",
+        sub: "r/AskReddit",
+        chill: false,
+        tag: "💬 範例問答 · 80 字",
+        title: "What is a subtle sign someone actually understands a language well?",
+        preread: [
+          { word: "subtle", hint: "細微的" },
+          { word: "sarcasm", hint: "反諷" },
+          { word: "genuine", hint: "真實自然" }
+        ],
+        paragraphs: [
+          {
+            en: "People often think knowing fancy words is the goal, but the real test is catching subtle sarcasm and knowing when someone is joking around.",
+            idioms: [{ phrase: "joke around", zh: "開玩笑、打趣" }],
+            zh: "大家常以為認識艱深單字才是目標，但真正的考驗是聽懂細微的反諷，以及知道別人什麼時候在開玩笑。"
+          }
+        ],
+        comments: []
+      }
+    ];
+
+    // State
+    const STORAGE_KEY = "readit_vocab_v2";
+    const WORKER_KEY = "readit_worker_url";
+    let state = {
+      workerUrl: DEFAULT_WORKER_URL,
+      posts: [...SAMPLE_POSTS],
+      currentIdx: 0,
+      chillOnly: false,
+      prereadOpen: true,
+      vocab: {},
+      selectedWord: null,
+      vocabTab: 1,
+      paraReveal: {},
+      paraTranslations: {}
+    };
+
+    // Safe localStorage helpers
+    function loadStorage() {
+      try {
+        const raw = localStorage.getItem(STORAGE_KEY);
+        if (raw) {
+          const parsed = JSON.parse(raw);
+          if (parsed && typeof parsed === "object") state.vocab = parsed;
+        }
+        const savedUrl = localStorage.getItem(WORKER_KEY);
+        state.workerUrl = savedUrl ? savedUrl.replace(/\/+$/, "") : DEFAULT_WORKER_URL;
+      } catch (e) {
+        state.workerUrl = DEFAULT_WORKER_URL;
+      }
+      document.getElementById("input-worker-url").value = state.workerUrl;
+    }
+
+    function saveStorage() {
+      try {
+        localStorage.setItem(STORAGE_KEY, JSON.stringify(state.vocab));
+      } catch (e) {}
+    }
+
+    // Toast
+    let toastTimer = null;
+    function showToast(msg) {
+      const el = document.getElementById("toast");
+      el.textContent = msg;
+      el.classList.remove("hidden");
+      clearTimeout(toastTimer);
+      toastTimer = setTimeout(() => el.classList.add("hidden"), 2400);
+    }
+
+    // Speech
+    function speakText(text, rate = 1.0) {
+      if (!("speechSynthesis" in window)) {
+        showToast("此瀏覽器不支援語音朗讀");
+        return;
+      }
+      window.speechSynthesis.cancel();
+      const utter = new SpeechSynthesisUtterance(text);
+      utter.lang = "en-US";
+      utter.rate = rate;
+      window.speechSynthesis.speak(utter);
+    }
+
+    // Live Feed Fetch from Cloudflare Worker
+    async function fetchLiveFeed() {
+      const statusEl = document.getElementById("feed-status");
+      if (!state.workerUrl) {
+        statusEl.textContent = "🟡 範例模式";
+        return;
+      }
+      statusEl.textContent = "🔄 抓取鳴潮/絕區零中…";
+      try {
+        const res = await fetch(`${state.workerUrl}/feed?subs=${encodeURIComponent(SUBREDDITS)}`);
+        if (!res.ok) throw new Error("Worker HTTP " + res.status);
+        const data = await res.json();
+        if (data && Array.isArray(data.posts) && data.posts.length > 0) {
+          const customPosts = state.posts.filter(p => String(p.id).startsWith("custom-"));
+          state.posts = [...customPosts, ...data.posts];
+          state.currentIdx = 0;
+          statusEl.textContent = "🟢 即時看板（鳴潮 / 絕區零）";
+          statusEl.className = "text-[11px] px-2 py-0.5 rounded-full bg-emerald-100 text-emerald-800 font-medium";
+          renderPost();
+        } else {
+          throw new Error("Empty feed");
+        }
+      } catch (e) {
+        statusEl.textContent = "🟡 範例模式（部署至 GitHub Pages 後連線）";
+        statusEl.className = "text-[11px] px-2 py-0.5 rounded-full bg-amber-100 text-amber-800";
+      }
+    }
+
+    // Filtered posts
+    function getFilteredPosts() {
+      const filtered = state.chillOnly ? state.posts.filter(p => p.chill) : state.posts;
+      return filtered.length > 0 ? filtered : state.posts;
+    }
+
+    // Tokenize sentence into clickable words
+    function renderInteractiveText(text) {
+      const tokens = text.split(/([A-Za-z]+(?:'[A-Za-z]+)?)/g);
+      return tokens.map(tok => {
+        if (/^[A-Za-z]+(?:'[A-Za-z]+)?$/.test(tok)) {
+          const lower = tok.toLowerCase();
+          const entry = state.vocab[lower];
+          let cls = "word-token";
+          if (entry && entry.level === 1) cls += " word-lv1";
+          else if (entry && entry.level === 2) cls += " word-lv2";
+          if (state.selectedWord === lower) cls += " word-active";
+          const safeSentence = text.replace(/"/g, "&quot;");
+          return `<span class="${cls}" data-word="${lower}" data-display="${tok}" data-sentence="${safeSentence}">${tok}</span>`;
+        }
+        return tok;
+      }).join("");
+    }
+
+    // Render Post
+    function renderPost() {
+      const list = getFilteredPosts();
+      if (state.currentIdx >= list.length) state.currentIdx = 0;
+      if (state.currentIdx < 0) state.currentIdx = list.length - 1;
+      const post = list[state.currentIdx];
+
+      document.getElementById("feed-progress").textContent = `${state.currentIdx + 1} / ${list.length}`;
+      document.getElementById("post-sub").textContent = post.sub;
+      document.getElementById("post-tag").textContent = post.tag;
+      document.getElementById("post-title").innerHTML = renderInteractiveText(post.title);
+
+      // Pre-read chips
+      const prereadBox = document.getElementById("preread-box");
+      const prereadChips = document.getElementById("preread-chips");
+      if (post.preread && post.preread.length > 0) {
+        prereadBox.classList.remove("hidden");
+        if (state.prereadOpen) {
+          prereadChips.classList.remove("hidden");
+          prereadChips.innerHTML = post.preread.map(item =>
+            `<button type="button" class="preread-chip px-2.5 py-1 rounded-lg bg-white border border-slate-200 text-xs hover:border-indigo-300 transition" data-word="${item.word}">
+              <span class="font-semibold text-slate-800">${item.word}</span>
+              <span class="text-slate-500 ml-1">${item.hint}</span>
+            </button>`
+          ).join("");
+        } else {
+          prereadChips.classList.add("hidden");
+        }
+      } else {
+        prereadBox.classList.add("hidden");
+      }
+
+      // Paragraphs
+      const paraContainer = document.getElementById("post-paragraphs");
+      paraContainer.innerHTML = post.paragraphs.map((p, idx) => {
+        const key = `${post.id}-p-${idx}`;
+        const rev = state.paraReveal[key] || 0;
+        const hasIdioms = p.idioms && p.idioms.length > 0;
+        const idiomHtml = (rev >= 1 && hasIdioms)
+          ? `<div class="mt-2 flex flex-wrap gap-1.5">${p.idioms.map(id =>
+              `<span class="text-xs px-2 py-0.5 rounded-md bg-indigo-50 text-indigo-700 border border-indigo-100">🧩 <b>${id.phrase}</b>：${id.zh}</span>`
+            ).join("")}</div>`
+          : "";
+        const cachedZh = p.zh || state.paraTranslations[key] || "";
+        const zhHtml = (rev >= 2)
+          ? `<p class="mt-2 text-sm text-slate-600 bg-slate-50 px-3 py-2 rounded-lg border-l-2 border-indigo-400">${cachedZh || "翻譯中…"}</p>`
+          : "";
+
+        let btnLabel = "譯 展開中文";
+        if (hasIdioms) {
+          btnLabel = rev === 0 ? "🧩 拆片語" : (rev === 1 ? "譯 展開中文" : "隱藏翻譯");
+        } else {
+          btnLabel = rev >= 2 ? "隱藏翻譯" : "譯 展開中文";
+        }
+
+        return `
+          <div class="group">
+            <p class="text-[16px] leading-relaxed text-slate-800">${renderInteractiveText(p.en)}</p>
+            <div class="mt-1.5 flex items-center gap-2">
+              <button type="button" class="btn-reveal text-[11px] font-medium px-2 py-0.5 rounded bg-slate-100 hover:bg-indigo-50 text-slate-600 hover:text-indigo-700 transition" data-key="${key}" data-has-idioms="${hasIdioms ? "1" : "0"}" data-en="${p.en.replace(/"/g, "&quot;")}">
+                ${btnLabel}
+              </button>
+            </div>
+            ${idiomHtml}
+            ${zhHtml}
+          </div>
+        `;
+      }).join("");
+
+      // Comments
+      const commContainer = document.getElementById("post-comments");
+      if (post.comments && post.comments.length > 0) {
+        commContainer.innerHTML = post.comments.map((c, idx) => {
+          const key = `${post.id}-c-${idx}`;
+          const rev = state.paraReveal[key] || 0;
+          const hasIdioms = c.idioms && c.idioms.length > 0;
+          const idiomHtml = (rev >= 1 && hasIdioms)
+            ? `<div class="mt-1.5 flex flex-wrap gap-1.5">${c.idioms.map(id =>
+                `<span class="text-[11px] px-2 py-0.5 rounded-md bg-indigo-50 text-indigo-700">🧩 <b>${id.phrase}</b>：${id.zh}</span>`
+              ).join("")}</div>`
+            : "";
+          const cachedZh = c.zh || state.paraTranslations[key] || "";
+          const zhHtml = (rev >= 2)
+            ? `<p class="mt-1.5 text-xs text-slate-600 bg-white px-2.5 py-1.5 rounded border-l-2 border-indigo-300">${cachedZh || "翻譯中…"}</p>`
+            : "";
+          const btnLabel = hasIdioms
+            ? (rev === 0 ? "🧩 拆片語" : (rev === 1 ? "譯 展開中文" : "隱藏"))
+            : (rev >= 2 ? "隱藏" : "譯 展開中文");
+
+          return `
+            <div class="bg-white p-3.5 rounded-xl border border-slate-200/80">
+              <div class="flex items-center justify-between mb-1">
+                <span class="text-xs font-semibold text-slate-500">${c.author}</span>
+                <button type="button" class="btn-reveal text-[11px] text-slate-500 hover:text-indigo-600" data-key="${key}" data-has-idioms="${hasIdioms ? "1" : "0"}" data-en="${c.en.replace(/"/g, "&quot;")}">${btnLabel}</button>
+              </div>
+              <p class="text-sm leading-relaxed text-slate-800">${renderInteractiveText(c.en)}</p>
+              ${idiomHtml}
+              ${zhHtml}
+            </div>
+          `;
+        }).join("");
+      } else {
+        commContainer.innerHTML = `<p class="text-xs text-slate-400">點選上方「譯 展開中文」可翻譯整段內容</p>`;
+      }
+
+      updateBadge();
+    }
+
+    function updateBadge() {
+      const activeCount = Object.values(state.vocab).filter(v => v.level === 1 || v.level === 2).length;
+      document.getElementById("vocab-badge").textContent = activeCount;
+    }
+
+    // Translate paragraph via Worker
+    async function translateParagraph(key, enText) {
+      if (!state.workerUrl || state.paraTranslations[key]) return;
+      try {
+        const res = await fetch(`${state.workerUrl}/lookup?sentence=${encodeURIComponent(enText)}`);
+        if (!res.ok) return;
+        const data = await res.json();
+        if (data && data.zh) {
+          state.paraTranslations[key] = data.zh;
+          renderPost();
+        }
+      } catch (e) {}
+    }
+
+    // Lookup Word (local dict first, then live Worker /lookup)
+    async function lookupWord(lower, displayWord, sentence) {
+      state.selectedWord = lower;
+      const dictHit = MINI_DICT[lower];
+      let entry = state.vocab[lower];
+      let needsRemote = false;
+
+      if (!entry) {
+        entry = {
+          word: lower,
+          level: 1,
+          pos: dictHit ? dictHit.pos : "vocab",
+          meaning: dictHit ? dictHit.zh : "🔍 查詢語境釋義中…",
+          sentence: sentence || "",
+          updatedAt: Date.now()
+        };
+        if (!dictHit) needsRemote = true;
+        state.vocab[lower] = entry;
+        saveStorage();
+        showToast(`已自動收錄「${lower}」→ Lv.1 觀察中`);
+      } else {
+        if (sentence && !entry.sentence) {
+          entry.sentence = sentence;
+          saveStorage();
+        }
+        if (entry.meaning.includes("查詢") || entry.meaning.includes("Worker")) {
+          needsRemote = true;
+        }
+      }
+
+      renderLookupSheet(displayWord || entry.word, entry);
+      renderPost();
+
+      if (needsRemote && state.workerUrl) {
+        try {
+          const res = await fetch(`${state.workerUrl}/lookup?word=${encodeURIComponent(lower)}&sentence=${encodeURIComponent(sentence || entry.sentence || "")}`);
+          if (res.ok) {
+            const data = await res.json();
+            if (data && data.zh) {
+              entry.pos = data.pos || entry.pos;
+              entry.meaning = data.zh;
+              saveStorage();
+              if (state.selectedWord === lower) {
+                renderLookupSheet(displayWord || entry.word, entry);
+              }
+            }
+          }
+        } catch (e) {
+          if (entry.meaning.includes("查詢")) {
+            entry.meaning = "已收錄（目前為離線模式，無法即時翻譯）";
+            if (state.selectedWord === lower) renderLookupSheet(displayWord || entry.word, entry);
+          }
+        }
+      }
+    }
+
+    function renderLookupSheet(displayWord, entry) {
+      document.getElementById("lookup-word").textContent = displayWord;
+      document.getElementById("lookup-pos").textContent = entry.pos;
+      document.getElementById("lookup-meaning").textContent = entry.meaning;
+      document.getElementById("lookup-context").textContent = entry.sentence ? `原句：${entry.sentence}` : "";
+
+      const lvlBadge = document.getElementById("lookup-level-badge");
+      if (entry.level === 1) {
+        lvlBadge.textContent = "Lv.1 觀察中";
+        lvlBadge.className = "text-xs px-2 py-0.5 rounded-full font-semibold bg-amber-100 text-amber-800";
+      } else if (entry.level === 2) {
+        lvlBadge.textContent = "Lv.2 熟面孔";
+        lvlBadge.className = "text-xs px-2 py-0.5 rounded-full font-semibold bg-emerald-100 text-emerald-800";
+      } else {
+        lvlBadge.textContent = "Lv.3 已畢業";
+        lvlBadge.className = "text-xs px-2 py-0.5 rounded-full font-semibold bg-slate-100 text-slate-600";
+      }
+      document.getElementById("lookup-sheet").classList.remove("hidden");
+    }
+
+    // In-Feed Quiz logic
+    function tryShowQuiz() {
+      const candidates = Object.values(state.vocab).filter(v => (v.level === 1 || v.level === 2) && v.sentence);
+      if (candidates.length === 0) return false;
+
+      const target = candidates[Math.floor(Math.random() * candidates.length)];
+      const regex = new RegExp(`\\b${target.word}\\b`, "i");
+      if (!regex.test(target.sentence)) return false;
+
+      const blanked = target.sentence.replace(regex, "______");
+      document.getElementById("quiz-sentence").textContent = blanked;
+
+      const distractorPool = Object.keys(MINI_DICT).filter(w => w !== target.word);
+      const distractors = distractorPool.sort(() => 0.5 - Math.random()).slice(0, 2);
+      const options = [target.word, ...distractors].sort(() => 0.5 - Math.random());
+
+      const optContainer = document.getElementById("quiz-options");
+      const fb = document.getElementById("quiz-feedback");
+      fb.classList.add("hidden");
+
+      optContainer.innerHTML = options.map(opt =>
+        `<button type="button" class="quiz-opt py-2.5 px-3 rounded-xl border border-slate-200 text-sm font-semibold text-slate-700 hover:bg-indigo-50 hover:border-indigo-300 transition" data-opt="${opt}" data-ans="${target.word}">
+          ${opt}
+        </button>`
+      ).join("");
+
+      document.getElementById("quiz-card").classList.remove("hidden");
+      return true;
+    }
+
+    function advancePost() {
+      const list = getFilteredPosts();
+      state.currentIdx = (state.currentIdx + 1) % list.length;
+      state.selectedWord = null;
+      document.getElementById("lookup-sheet").classList.add("hidden");
+      renderPost();
+      window.scrollTo({ top: 0, behavior: "smooth" });
+    }
+
+    // Render Vocab Modal List
+    function renderVocabList() {
+      const listEl = document.getElementById("vocab-list");
+      const items = Object.values(state.vocab).filter(v => v.level === state.vocabTab);
+      if (items.length === 0) {
+        listEl.innerHTML = `<p class="text-center text-sm text-slate-400 py-8">目前這個階段還沒有單字，點文章裡的英文單字就會自動收錄！</p>`;
+        return;
+      }
+      listEl.innerHTML = items.map(v => `
+        <div class="p-3 rounded-xl border border-slate-200 bg-slate-50/50 flex items-start justify-between gap-2">
+          <div class="min-w-0">
+            <div class="flex items-center gap-2">
+              <span class="font-bold text-slate-900 text-sm">${v.word}</span>
+              <span class="text-[11px] text-slate-500">${v.meaning}</span>
+            </div>
+            ${v.sentence ? `<p class="text-xs text-slate-500 mt-1 line-clamp-2">${v.sentence}</p>` : ""}
+          </div>
+          <div class="flex items-center gap-1 shrink-0">
+            <button type="button" class="v-speak px-2 py-1 rounded bg-white border border-slate-200 text-xs" data-word="${v.word}">🔊</button>
+            ${v.level < 3
+              ? `<button type="button" class="v-up px-2 py-1 rounded bg-indigo-50 text-indigo-700 text-xs font-medium" data-word="${v.word}">升級</button>`
+              : `<button type="button" class="v-reset px-2 py-1 rounded bg-slate-100 text-slate-600 text-xs" data-word="${v.word}">重溫</button>`}
+          </div>
+        </div>
+      `).join("");
+    }
+
+    // Event Listeners
+    document.addEventListener("click", (e) => {
+      const wordEl = e.target.closest(".word-token");
+      if (wordEl) {
+        lookupWord(wordEl.dataset.word, wordEl.dataset.display, wordEl.dataset.sentence);
+        return;
+      }
+
+      const chipEl = e.target.closest(".preread-chip");
+      if (chipEl) {
+        lookupWord(chipEl.dataset.word, chipEl.dataset.word, "");
+        return;
+      }
+
+      const revBtn = e.target.closest(".btn-reveal");
+      if (revBtn) {
+        const k = revBtn.dataset.key;
+        const hasIdioms = revBtn.dataset.hasIdioms === "1";
+        const cur = state.paraReveal[k] || 0;
+        let next = 0;
+        if (hasIdioms) {
+          next = (cur + 1) % 3;
+        } else {
+          next = cur >= 2 ? 0 : 2;
+        }
+        state.paraReveal[k] = next;
+        renderPost();
+        if (next === 2) {
+          translateParagraph(k, revBtn.dataset.en);
+        }
+        return;
+      }
+
+      const qOpt = e.target.closest(".quiz-opt");
+      if (qOpt) {
+        const chosen = qOpt.dataset.opt;
+        const ans = qOpt.dataset.ans;
+        const fb = document.getElementById("quiz-feedback");
+        fb.classList.remove("hidden");
+        if (chosen === ans) {
+          qOpt.classList.add("bg-emerald-100", "border-emerald-500", "text-emerald-800");
+          if (state.vocab[ans] && state.vocab[ans].level < 3) {
+            state.vocab[ans].level += 1;
+            saveStorage();
+            updateBadge();
+          }
+          fb.textContent = `答對了！「${ans}」自動升級！`;
+          fb.className = "text-xs font-semibold text-emerald-700";
+          setTimeout(() => {
+            document.getElementById("quiz-card").classList.add("hidden");
+            advancePost();
+          }, 900);
+        } else {
+          qOpt.classList.add("bg-rose-50", "border-rose-300", "text-rose-700");
+          fb.textContent = `再試一次，想想語境意思：${state.vocab[ans]?.meaning || ""}`;
+          fb.className = "text-xs font-medium text-rose-600";
+        }
+        return;
+      }
+
+      if (e.target.closest(".v-speak")) {
+        speakText(e.target.closest(".v-speak").dataset.word, 1.0);
+      } else if (e.target.closest(".v-up")) {
+        const w = e.target.closest(".v-up").dataset.word;
+        if (state.vocab[w]) {
+          state.vocab[w].level = Math.min(3, state.vocab[w].level + 1);
+          saveStorage();
+          updateBadge();
+          renderVocabList();
+          renderPost();
+        }
+      } else if (e.target.closest(".v-reset")) {
+        const w = e.target.closest(".v-reset").dataset.word;
+        if (state.vocab[w]) {
+          state.vocab[w].level = 1;
+          saveStorage();
+          updateBadge();
+          renderVocabList();
+          renderPost();
+        }
+      }
+    });
+
+    document.getElementById("btn-refresh-feed").addEventListener("click", () => {
+      fetchLiveFeed();
+    });
+
+    document.getElementById("btn-chill-mode").addEventListener("click", () => {
+      state.chillOnly = !state.chillOnly;
+      state.currentIdx = 0;
+      const btn = document.getElementById("btn-chill-mode");
+      if (state.chillOnly) {
+        btn.className = "px-2.5 py-1.5 rounded-full text-xs font-semibold border border-emerald-300 bg-emerald-100 text-emerald-800 transition flex items-center gap-1";
+        showToast("已開啟省電短文模式（僅顯示短篇）");
+      } else {
+        btn.className = "px-2.5 py-1.5 rounded-full text-xs font-medium border border-slate-200 bg-slate-100 text-slate-700 hover:bg-slate-200 transition flex items-center gap-1";
+        showToast("已切換回全部文章");
+      }
+      renderPost();
+    });
+
+    document.getElementById("btn-toggle-preread").addEventListener("click", () => {
+      state.prereadOpen = !state.prereadOpen;
+      document.getElementById("btn-toggle-preread").textContent = state.prereadOpen ? "收合" : "展開";
+      renderPost();
+    });
+
+    document.getElementById("btn-speak-post").addEventListener("click", () => {
+      const post = getFilteredPosts()[state.currentIdx];
+      const fullText = [post.title, ...post.paragraphs.map(p => p.en)].join(". ");
+      speakText(fullText, 0.95);
+    });
+
+    document.getElementById("btn-prev-post").addEventListener("click", () => {
+      const list = getFilteredPosts();
+      state.currentIdx = (state.currentIdx - 1 + list.length) % list.length;
+      document.getElementById("quiz-card").classList.add("hidden");
+      renderPost();
+    });
+
+    document.getElementById("btn-next-post").addEventListener("click", () => {
+      const shown = document.getElementById("quiz-card").classList.contains("hidden") && tryShowQuiz();
+      if (!shown) advancePost();
+    });
+
+    document.getElementById("btn-skip-quiz").addEventListener("click", () => {
+      document.getElementById("quiz-card").classList.add("hidden");
+      advancePost();
+    });
+
+    document.getElementById("btn-close-lookup").addEventListener("click", () => {
+      state.selectedWord = null;
+      document.getElementById("lookup-sheet").classList.add("hidden");
+      renderPost();
+    });
+
+    document.getElementById("btn-speak-normal").addEventListener("click", () => {
+      if (state.selectedWord) speakText(state.selectedWord, 1.0);
+    });
+
+    document.getElementById("btn-speak-slow").addEventListener("click", () => {
+      if (state.selectedWord) speakText(state.selectedWord, 0.85);
+    });
+
+    document.getElementById("btn-word-upgrade").addEventListener("click", () => {
+      if (!state.selectedWord || !state.vocab[state.selectedWord]) return;
+      state.vocab[state.selectedWord].level = 2;
+      saveStorage();
+      showToast(`「${state.selectedWord}」已標記為 Lv.2 熟面孔`);
+      lookupWord(state.selectedWord, document.getElementById("lookup-word").textContent, "");
+    });
+
+    document.getElementById("btn-word-graduate").addEventListener("click", () => {
+      if (!state.selectedWord || !state.vocab[state.selectedWord]) return;
+      state.vocab[state.selectedWord].level = 3;
+      saveStorage();
+      showToast(`🎓「${state.selectedWord}」已畢業封存！`);
+      state.selectedWord = null;
+      document.getElementById("lookup-sheet").classList.add("hidden");
+      renderPost();
+    });
+
+    document.getElementById("btn-open-vocab").addEventListener("click", () => {
+      document.getElementById("modal-vocab").classList.remove("hidden");
+      renderVocabList();
+    });
+
+    document.getElementById("btn-close-vocab").addEventListener("click", () => {
+      document.getElementById("modal-vocab").classList.add("hidden");
+    });
+
+    document.querySelectorAll(".vtab-btn").forEach(btn => {
+      btn.addEventListener("click", () => {
+        state.vocabTab = Number(btn.dataset.vtab);
+        document.querySelectorAll(".vtab-btn").forEach(b => {
+          b.className = "vtab-btn px-3 py-1.5 rounded-full font-medium bg-slate-100 text-slate-600";
+        });
+        btn.className = "vtab-btn px-3 py-1.5 rounded-full font-semibold bg-indigo-100 text-indigo-800";
+        renderVocabList();
+      });
+    });
+
+    document.getElementById("btn-save-worker").addEventListener("click", () => {
+      const val = document.getElementById("input-worker-url").value.trim().replace(/\/+$/, "");
+      state.workerUrl = val || DEFAULT_WORKER_URL;
+      try { localStorage.setItem(WORKER_KEY, state.workerUrl); } catch (e) {}
+      document.getElementById("modal-vocab").classList.add("hidden");
+      fetchLiveFeed();
+    });
+
+    document.getElementById("btn-export-json").addEventListener("click", () => {
+      const text = JSON.stringify(state.vocab);
+      if (navigator.clipboard && navigator.clipboard.writeText) {
+        navigator.clipboard.writeText(text).then(() => showToast("已複製單字庫 JSON 備份！")).catch(() => {
+          fallbackCopy(text);
+        });
+      } else {
+        fallbackCopy(text);
+      }
+    });
+
+    function fallbackCopy(text) {
+      const ta = document.createElement("textarea");
+      ta.value = text;
+      document.body.appendChild(ta);
+      ta.select();
+      try { document.execCommand("copy"); showToast("已複製單字庫 JSON 備份！"); } catch (e) { showToast("複製失敗"); }
+      document.body.removeChild(ta);
+    }
+
+    document.getElementById("btn-toggle-import").addEventListener("click", () => {
+      document.getElementById("import-box").classList.toggle("hidden");
+    });
+
+    document.getElementById("btn-confirm-import").addEventListener("click", () => {
+      try {
+        const data = JSON.parse(document.getElementById("textarea-import").value.trim());
+        if (data && typeof data === "object") {
+          state.vocab = { ...state.vocab, ...data };
+          saveStorage();
+          updateBadge();
+          renderVocabList();
+          renderPost();
+          document.getElementById("import-box").classList.add("hidden");
+          showToast("單字庫還原成功！");
+        }
+      } catch (e) {
+        showToast("JSON 格式不正確，請確認後再試");
+      }
+    });
+
+    document.getElementById("btn-open-paste").addEventListener("click", () => {
+      document.getElementById("modal-paste").classList.remove("hidden");
+    });
+
+    document.getElementById("btn-close-paste").addEventListener("click", () => {
+      document.getElementById("modal-paste").classList.add("hidden");
+    });
+
+    document.getElementById("btn-submit-paste").addEventListener("click", () => {
+      const body = document.getElementById("textarea-custom-body").value.trim();
+      if (!body) {
+        showToast("請先貼上英文內容");
+        return;
+      }
+      const title = document.getElementById("input-custom-title").value.trim() || "自訂英文閱讀練習";
+      const paras = body.split(/\n+/).filter(Boolean).map(line => ({ en: line, idioms: [], zh: "" }));
+      const newPost = {
+        id: "custom-" + Date.now(),
+        sub: "r/CustomReading",
+        chill: true,
+        tag: "✍️ 自訂貼文",
+        title,
+        preread: [],
+        paragraphs: paras,
+        comments: []
+      };
+      state.posts.unshift(newPost);
+      state.currentIdx = 0;
+      state.chillOnly = false;
+      document.getElementById("modal-paste").classList.add("hidden");
+      document.getElementById("textarea-custom-body").value = "";
+      document.getElementById("input-custom-title").value = "";
+      renderPost();
+      showToast("已載入自訂文章，點單字即可查閱！");
+    });
+
+    // Init
+    loadStorage();
+    renderPost();
+    fetchLiveFeed();
+  </script>
+</body>
+</html>
