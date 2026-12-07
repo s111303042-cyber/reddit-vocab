@@ -3,7 +3,7 @@
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no" />
-  <title>Readit 沉浸式英文學習閱讀器</title>
+  <title>Readit 隨手滑</title>
   <script src="https://cdn.tailwindcss.com/3.4.17"></script>
   <link rel="preconnect" href="https://fonts.googleapis.com" />
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
@@ -48,7 +48,45 @@
     .animate-slide-up {
       animation: slideUp 0.2s ease-out forwards;
     }
+    @keyframes cardPop {
+      from { opacity: 0.4; transform: translateX(18px); }
+      to { opacity: 1; transform: translateX(0); }
+    }
+    .animate-card-pop {
+      animation: cardPop 0.22s ease-out;
+    }
+    @keyframes heartPop {
+      0% { transform: scale(1); }
+      40% { transform: scale(1.38); }
+      75% { transform: scale(0.92); }
+      100% { transform: scale(1); }
+    }
+    .animate-heart {
+      animation: heartPop 0.32s cubic-bezier(0.17, 0.89, 0.32, 1.49);
+    }
+    /* Dark mode overrides for comfortable midnight scrolling */
+    html.dark body { background-color: #0f172a; color: #e2e8f0; }
+    html.dark header, html.dark #post-card, html.dark #quiz-card,
+    html.dark #lookup-sheet > div, html.dark #modal-vocab > div,
+    html.dark #modal-paste > div { background-color: #1e293b !important; border-color: #334155 !important; color: #e2e8f0 !important; }
+    html.dark .bg-white { background-color: #1e293b !important; }
+    html.dark .bg-slate-50, html.dark .bg-slate-50\/80, html.dark .bg-slate-50\/70, html.dark .bg-slate-50\/50 { background-color: #0f172a !important; }
+    html.dark .bg-slate-100 { background-color: #334155 !important; color: #cbd5e1 !important; }
+    html.dark .text-slate-900, html.dark .text-slate-800 { color: #f1f5f9 !important; }
+    html.dark .text-slate-700, html.dark .text-slate-600 { color: #cbd5e1 !important; }
+    html.dark .text-slate-500 { color: #94a3b8 !important; }
+    html.dark .border-slate-200, html.dark .border-slate-100, html.dark .border-slate-200\/80 { border-color: #334155 !important; }
+    html.dark .word-lv1 { background-color: rgba(245, 158, 11, 0.25); color: #fcd34d; border-bottom-color: #f59e0b; }
+    html.dark .word-lv2 { background-color: rgba(16, 185, 129, 0.25); color: #6ee7b7; border-bottom-color: #10b981; }
+    html.dark input, html.dark textarea { background-color: #0f172a !important; color: #f1f5f9 !important; border-color: #475569 !important; }
+    html.dark #explain-box { background-color: rgba(245, 158, 11, 0.14) !important; border-color: rgba(245, 158, 11, 0.35) !important; color: #fef3c7 !important; }
   </style>
+  <meta name="mobile-web-app-capable" content="yes" />
+  <meta name="apple-mobile-web-app-capable" content="yes" />
+  <meta name="apple-mobile-web-app-status-bar-style" content="default" />
+  <meta name="apple-mobile-web-app-title" content="Readit 英文" />
+  <meta name="theme-color" content="#4f46e5" />
+  <link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'><rect width='64' height='64' rx='16' fill='%234f46e5'/><text x='32' y='44' text-anchor='middle' font-size='34' font-family='sans-serif' font-weight='bold' fill='white'>R</text></svg>" />
 </head>
 <body class="bg-slate-50 text-slate-800 min-h-screen pb-28">
 
@@ -57,58 +95,65 @@
     <div class="max-w-2xl mx-auto px-4 h-14 flex items-center justify-between gap-2">
       <div class="flex items-center gap-2 min-w-0">
         <span class="inline-flex items-center justify-center w-8 h-8 rounded-lg bg-indigo-600 text-white font-bold text-sm shrink-0">R</span>
-        <h1 class="font-bold text-slate-900 text-base truncate">Readit 英文</h1>
+        <h1 class="font-bold text-slate-900 text-base truncate">Readit</h1>
       </div>
       <div class="flex items-center gap-1.5 shrink-0">
+        <button id="btn-dark-mode" type="button" title="深色護眼模式"
+          class="w-8 h-8 rounded-full text-sm border border-slate-200 bg-slate-100 text-slate-700 hover:bg-slate-200 transition flex items-center justify-center">
+          🌙
+        </button>
         <button id="btn-chill-mode" type="button"
           class="px-2.5 py-1.5 rounded-full text-xs font-medium border border-slate-200 bg-slate-100 text-slate-700 hover:bg-slate-200 transition flex items-center gap-1">
-          <span>🔋</span><span>省電短文</span>
+          <span>🔋</span><span class="hidden sm:inline">省電短文</span><span class="sm:hidden">短文</span>
         </button>
         <button id="btn-open-paste" type="button"
           class="px-2.5 py-1.5 rounded-full text-xs font-medium border border-slate-200 bg-white text-slate-700 hover:bg-slate-100 transition">
           ＋貼上文章
         </button>
         <button id="btn-open-vocab" type="button"
-          class="px-2.5 py-1.5 rounded-full text-xs font-semibold bg-indigo-50 text-indigo-700 border border-indigo-200 hover:bg-indigo-100 transition flex items-center gap-1">
-          <span>單字庫</span>
-          <span id="vocab-badge" class="inline-flex items-center justify-center px-1.5 py-0.5 text-[11px] rounded-full bg-indigo-600 text-white">0</span>
+          class="px-3 py-1.5 rounded-full text-xs font-medium bg-slate-100 text-slate-700 border border-slate-200 hover:bg-slate-200 transition flex items-center gap-1">
+          <span>收藏</span>
         </button>
       </div>
     </div>
   </header>
 
   <!-- Main Content -->
-  <main class="max-w-2xl mx-auto px-4 pt-4 space-y-4">
+  <main class="max-w-2xl mx-auto px-4 pt-3 space-y-3.5">
 
-    <!-- Status / Tip Bar -->
-    <div class="flex items-center justify-between text-xs text-slate-500 px-1 gap-2 flex-wrap">
+    <!-- Ultra-clean Social Feed Bar (Zero KPI / Zero Homework Pressure) -->
+    <div class="flex items-center justify-between text-xs text-slate-500 px-1 gap-2">
+      <span id="feed-status" class="text-[11px] px-2.5 py-0.5 rounded-full bg-slate-200/70 text-slate-600">載入動態中…</span>
       <div class="flex items-center gap-2.5">
-        <span class="inline-flex items-center gap-1"><span class="w-2.5 h-2.5 rounded-sm bg-amber-300 inline-block"></span> Lv.1 觀察</span>
-        <span class="inline-flex items-center gap-1"><span class="w-2.5 h-2.5 rounded-sm bg-emerald-300 inline-block"></span> Lv.2 熟面孔</span>
-        <span id="feed-status" class="text-[11px] px-2 py-0.5 rounded-full bg-slate-200/70 text-slate-600">載入看板中…</span>
-      </div>
-      <div class="flex items-center gap-2">
-        <button id="btn-refresh-feed" type="button" class="text-[11px] text-indigo-600 hover:underline font-medium">🔄 更新看板</button>
-        <span id="feed-progress" class="font-medium text-slate-600">1 / 4</span>
+        <button id="btn-refresh-feed" type="button" class="text-[11px] text-indigo-600 hover:underline font-medium">🔄 換一批</button>
+        <span id="feed-progress" class="font-medium text-slate-400">1 / 4</span>
       </div>
     </div>
 
-    <!-- In-Feed Quiz Card (Hidden by default, pops between posts) -->
-    <section id="quiz-card" class="hidden bg-white rounded-2xl border-2 border-indigo-200 shadow-sm p-5 space-y-4">
-      <div class="flex items-center justify-between gap-2 flex-wrap">
+    <!-- In-Feed Reddit Poll Card (Disguised 5s Micro-Review) -->
+    <section id="quiz-card" class="hidden bg-white rounded-2xl border border-slate-200 shadow-sm overflow-hidden">
+      <div class="px-5 pt-4 pb-3 border-b border-slate-100 flex items-center justify-between gap-2 flex-wrap">
         <div class="flex items-center gap-2">
-          <span id="quiz-mode-badge" class="inline-flex items-center gap-1.5 text-xs font-semibold px-2.5 py-1 rounded-full bg-indigo-100 text-indigo-700">
-            ⚡ 5 秒語境回想
+          <span class="text-xs font-semibold px-2.5 py-0.5 rounded-full bg-indigo-50 text-indigo-700 border border-indigo-200">r/VocabPoll</span>
+          <span id="quiz-mode-badge" class="text-[11px] font-medium px-2 py-0.5 rounded-full bg-slate-100 text-slate-600">
+            📊 社群投票
           </span>
-          <button id="btn-quiz-speak" type="button" class="text-xs font-medium px-2.5 py-1 rounded-full bg-slate-100 hover:bg-slate-200 text-slate-700 transition">
+        </div>
+        <div class="flex items-center gap-2">
+          <button id="btn-quiz-speak" type="button" class="text-xs font-medium px-2.5 py-1 rounded-lg bg-slate-100 hover:bg-slate-200 text-slate-700 transition">
             🔊 聽發音
           </button>
+          <button id="btn-skip-quiz" type="button" class="text-xs text-slate-400 hover:text-slate-600">略過 →</button>
         </div>
-        <button id="btn-skip-quiz" type="button" class="text-xs text-slate-400 hover:text-slate-600">跳過這題 →</button>
       </div>
-      <p id="quiz-sentence" class="text-base leading-relaxed text-slate-800 font-medium bg-slate-50 p-3.5 rounded-xl border border-slate-100"></p>
-      <div id="quiz-options" class="grid grid-cols-1 sm:grid-cols-3 gap-2"></div>
-      <p id="quiz-feedback" class="text-xs font-medium hidden"></p>
+      <div class="p-5 space-y-3.5">
+        <p id="quiz-sentence" class="text-base leading-relaxed text-slate-900 font-semibold"></p>
+        <div id="quiz-options" class="space-y-2"></div>
+        <div class="flex items-center justify-between text-xs pt-1">
+          <span id="quiz-votes-meta" class="text-slate-400">🗳️ 點選一個選項看投票結果</span>
+          <p id="quiz-feedback" class="font-semibold hidden"></p>
+        </div>
+      </div>
     </section>
 
     <!-- Post Reader Card -->
@@ -119,10 +164,16 @@
           <span id="post-sub" class="text-xs font-semibold px-2.5 py-0.5 rounded-full bg-orange-50 text-orange-700 border border-orange-200"></span>
           <span id="post-tag" class="text-[11px] px-2 py-0.5 rounded-full bg-slate-100 text-slate-600"></span>
         </div>
-        <button id="btn-speak-post" type="button"
-          class="text-xs font-medium text-indigo-600 hover:text-indigo-800 bg-indigo-50 hover:bg-indigo-100 px-2.5 py-1 rounded-lg transition shrink-0">
-          🔊 朗讀全文
-        </button>
+        <div class="flex items-center gap-1.5 shrink-0">
+          <button id="btn-explain-post" type="button"
+            class="text-xs font-semibold text-amber-700 hover:text-amber-900 bg-amber-50 hover:bg-amber-100 border border-amber-200 px-2.5 py-1 rounded-lg transition">
+            💡 解梗
+          </button>
+          <button id="btn-speak-post" type="button"
+            class="text-xs font-medium text-indigo-600 hover:text-indigo-800 bg-indigo-50 hover:bg-indigo-100 px-2.5 py-1 rounded-lg transition">
+            🔊 朗讀全文
+          </button>
+        </div>
       </div>
 
       <!-- Pre-read Key Vocab Preview -->
@@ -134,9 +185,19 @@
         <div id="preread-chips" class="flex flex-wrap gap-1.5"></div>
       </div>
 
-      <!-- Post Title & Body -->
+      <!-- Post Title, Image & Body -->
       <div class="p-5 space-y-4">
         <h2 id="post-title" class="text-lg sm:text-xl font-bold text-slate-900 leading-snug"></h2>
+        <div id="explain-box" class="hidden rounded-xl bg-amber-50/90 border border-amber-200 p-3.5 text-sm leading-relaxed text-amber-950 space-y-1">
+          <div class="flex items-center justify-between">
+            <span class="text-xs font-bold text-amber-700">💡 鄉民解梗 / 黑話解析</span>
+            <button id="btn-close-explain" type="button" class="text-xs text-amber-600 hover:underline">收合</button>
+          </div>
+          <p id="explain-text" class="text-xs sm:text-sm whitespace-pre-line"></p>
+        </div>
+        <div id="post-image-wrap" class="hidden rounded-xl overflow-hidden border border-slate-200 bg-slate-900/5">
+          <img id="post-image" src="" alt="貼文附圖" loading="lazy" referrerpolicy="no-referrer" class="w-full max-h-80 object-contain mx-auto" />
+        </div>
         <div id="post-paragraphs" class="space-y-4"></div>
       </div>
 
@@ -148,15 +209,22 @@
         <div id="post-comments" class="space-y-3"></div>
       </div>
 
-      <!-- Footer Action -->
-      <div class="px-5 py-3.5 bg-white border-t border-slate-100 flex items-center justify-between gap-3">
-        <button id="btn-prev-post" type="button"
-          class="px-3.5 py-2 rounded-xl text-sm font-medium border border-slate-200 text-slate-600 hover:bg-slate-50 transition">
-          ← 上一篇
-        </button>
+      <!-- Footer Action (Threads-style Heart + Navigation) -->
+      <div class="px-5 py-3.5 bg-white border-t border-slate-100 flex items-center justify-between gap-2">
+        <div class="flex items-center gap-2">
+          <button id="btn-prev-post" type="button"
+            class="px-3 py-2 rounded-xl text-sm font-medium border border-slate-200 text-slate-600 hover:bg-slate-50 transition">
+            ← 上一篇
+          </button>
+          <button id="btn-like-post" type="button"
+            class="px-3 py-2 rounded-xl text-sm font-medium border border-slate-200 text-slate-600 hover:bg-rose-50 hover:border-rose-200 transition flex items-center gap-1.5">
+            <span id="like-heart-icon" class="inline-block text-base leading-none">🤍</span>
+            <span id="like-heart-text" class="text-xs font-semibold">喜歡</span>
+          </button>
+        </div>
         <button id="btn-next-post" type="button"
           class="flex-1 sm:flex-none px-5 py-2 rounded-xl text-sm font-semibold bg-indigo-600 text-white hover:bg-indigo-700 transition shadow-sm">
-          看懂了，下一篇 →
+          下一則 →
         </button>
       </div>
     </article>
@@ -175,13 +243,19 @@
           </div>
           <p id="lookup-meaning" class="text-sm text-slate-700 mt-1 font-medium"></p>
         </div>
-        <button id="btn-close-lookup" type="button" class="text-slate-400 hover:text-slate-600 p-1 text-lg leading-none">✕</button>
+        <div class="flex items-center gap-1 shrink-0">
+          <button id="btn-word-delete" type="button" title="誤點移除"
+            class="text-xs px-2 py-1 rounded-lg text-slate-400 hover:text-rose-600 hover:bg-rose-50 transition">
+            🗑️ 移除
+          </button>
+          <button id="btn-close-lookup" type="button" class="text-slate-400 hover:text-slate-600 p-1 text-lg leading-none">✕</button>
+        </div>
       </div>
 
       <p id="lookup-context" class="text-xs text-slate-500 mt-2 bg-slate-50 px-3 py-2 rounded-lg border border-slate-100 line-clamp-2"></p>
 
       <div class="mt-3 flex items-center justify-between gap-2 flex-wrap">
-        <div class="flex items-center gap-1.5">
+        <div class="flex items-center gap-1.5 flex-wrap">
           <button id="btn-speak-normal" type="button"
             class="px-2.5 py-1.5 rounded-lg text-xs font-medium bg-slate-100 hover:bg-slate-200 text-slate-700 transition">
             🔊 正常
@@ -189,6 +263,10 @@
           <button id="btn-speak-slow" type="button"
             class="px-2.5 py-1.5 rounded-lg text-xs font-medium bg-slate-100 hover:bg-slate-200 text-slate-700 transition">
             🐢 0.85x
+          </button>
+          <button id="btn-lookup-phrase" type="button"
+            class="hidden px-2.5 py-1.5 rounded-lg text-xs font-medium bg-indigo-50 hover:bg-indigo-100 text-indigo-700 border border-indigo-200 transition">
+            🔗 連查片語
           </button>
         </div>
         <div class="flex items-center gap-1.5">
@@ -209,15 +287,23 @@
   <div id="modal-vocab" class="hidden fixed inset-0 z-50 bg-slate-900/50 backdrop-blur-xs flex items-end sm:items-center justify-center p-0 sm:p-4">
     <div class="bg-white w-full sm:max-w-lg rounded-t-2xl sm:rounded-2xl shadow-2xl max-h-[85vh] flex flex-col overflow-hidden">
       <div class="px-5 py-4 border-b border-slate-200 flex items-center justify-between">
-        <h2 class="font-bold text-slate-900">單字生命週期 &amp; 連線設定</h2>
+        <div class="flex items-center gap-2">
+          <h2 class="font-bold text-slate-900">我的收藏 &amp; 設定</h2>
+          <span id="vocab-badge" class="text-[11px] px-2 py-0.5 rounded-full bg-slate-100 text-slate-600 font-semibold">0</span>
+        </div>
         <button id="btn-close-vocab" type="button" class="text-slate-400 hover:text-slate-600 text-lg">✕</button>
+      </div>
+      <div class="px-5 py-2.5 bg-slate-50/80 border-b border-slate-100 flex items-center justify-between text-[11px] text-slate-500">
+        <span id="daily-goal-text">今天已隨手滑了 0 則</span>
+        <span id="streak-text" class="text-orange-600 font-medium">🔥 連續 1 天</span>
       </div>
 
       <!-- Filter Tabs -->
-      <div class="px-5 pt-3 pb-2 border-b border-slate-100 flex items-center gap-2 text-xs">
-        <button data-vtab="1" class="vtab-btn px-3 py-1.5 rounded-full font-semibold bg-amber-100 text-amber-800">Lv.1 觀察中</button>
-        <button data-vtab="2" class="vtab-btn px-3 py-1.5 rounded-full font-medium bg-slate-100 text-slate-600">Lv.2 熟面孔</button>
-        <button data-vtab="3" class="vtab-btn px-3 py-1.5 rounded-full font-medium bg-slate-100 text-slate-600">Lv.3 已畢業</button>
+      <div class="px-5 pt-3 pb-2 border-b border-slate-100 flex items-center gap-1.5 text-xs overflow-x-auto">
+        <button data-vtab="1" class="vtab-btn px-3 py-1.5 rounded-full font-semibold bg-amber-100 text-amber-800 shrink-0">Lv.1 觀察中</button>
+        <button data-vtab="2" class="vtab-btn px-3 py-1.5 rounded-full font-medium bg-slate-100 text-slate-600 shrink-0">Lv.2 熟面孔</button>
+        <button data-vtab="3" class="vtab-btn px-3 py-1.5 rounded-full font-medium bg-slate-100 text-slate-600 shrink-0">Lv.3 已畢業</button>
+        <button data-vtab="4" class="vtab-btn px-3 py-1.5 rounded-full font-medium bg-slate-100 text-slate-600 shrink-0">⭐ 金句跟讀</button>
       </div>
 
       <!-- Vocab List -->
@@ -226,13 +312,24 @@
       <!-- Backup & Worker Config Footer -->
       <div class="px-5 py-3.5 bg-slate-50 border-t border-slate-200 space-y-2.5">
         <div>
-          <label for="input-worker-url" class="block text-[11px] font-semibold text-slate-500 mb-1">Cloudflare Worker 網址（已預填你的網址）</label>
+          <label for="input-worker-url" class="block text-[11px] font-semibold text-slate-500 mb-1">Cloudflare Worker 網址（抓文用）</label>
           <div class="flex items-center gap-2">
             <input id="input-worker-url" type="url" placeholder="https://reddit-bilingual-api.s111303042.workers.dev"
               class="flex-1 text-xs px-3 py-2 rounded-lg border border-slate-300 bg-white focus:outline-none focus:ring-2 focus:ring-indigo-500" />
             <button id="btn-save-worker" type="button"
               class="px-3 py-2 rounded-lg text-xs font-semibold bg-slate-800 text-white hover:bg-slate-900 shrink-0">
               儲存
+            </button>
+          </div>
+        </div>
+        <div>
+          <label for="input-sheet-url" class="block text-[11px] font-semibold text-slate-500 mb-1">選填：Google Sheets 自動備份網址（Apps Script）</label>
+          <div class="flex items-center gap-2">
+            <input id="input-sheet-url" type="url" placeholder="https://script.google.com/macros/s/.../exec"
+              class="flex-1 text-xs px-3 py-2 rounded-lg border border-slate-300 bg-white focus:outline-none focus:ring-2 focus:ring-indigo-500" />
+            <button id="btn-save-sheet" type="button"
+              class="px-3 py-2 rounded-lg text-xs font-semibold bg-emerald-700 text-white hover:bg-emerald-800 shrink-0">
+              同步
             </button>
           </div>
         </div>
@@ -273,7 +370,7 @@
 
   <script>
     const DEFAULT_WORKER_URL = "https://reddit-bilingual-api.s111303042.workers.dev";
-    const SUBREDDITS = "WutheringWaves,ZZZ_Discussion,ZenlessZoneZero";
+    const SUBREDDITS = "WutheringWaves,ZZZ_Discussion,ZenlessZoneZero,gachagaming,mildlyinteresting,Showerthoughts,dadjokes,Jokes";
 
     // Built-in contextual dictionary for instant zero-latency hits
     const MINI_DICT = {
@@ -404,18 +501,41 @@
 
     // State
     const STORAGE_KEY = "readit_vocab_v2";
+    const QUOTES_KEY = "readit_quotes_v2";
     const WORKER_KEY = "readit_worker_url";
+    const SHEET_KEY = "readit_sheet_url";
+    const READ_KEY = "readit_read_ids_v2";
+    const LIKED_KEY = "readit_liked_ids_v2";
+    const STATS_KEY = "readit_daily_stats_v2";
+    const DARK_KEY = "readit_dark_mode";
+    const DAILY_TARGET = 3;
+
+    function getTodayStr() {
+      const d = new Date();
+      return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`;
+    }
+
     let state = {
       workerUrl: DEFAULT_WORKER_URL,
+      sheetUrl: "",
       posts: [...SAMPLE_POSTS],
       currentIdx: 0,
       chillOnly: false,
       prereadOpen: true,
+      darkMode: false,
       vocab: {},
+      quotes: [],
+      readIds: [],
+      likedIds: [],
+      dailyStats: { date: getTodayStr(), count: 0, streak: 1 },
+      tappedInCurrentPost: new Set(),
+      lastAutoAddedWord: null,
       selectedWord: null,
+      nextPhraseCandidate: null,
       vocabTab: 1,
       paraReveal: {},
-      paraTranslations: {}
+      paraTranslations: {},
+      explanations: {}
     };
 
     // Safe localStorage helpers
@@ -426,18 +546,78 @@
           const parsed = JSON.parse(raw);
           if (parsed && typeof parsed === "object") state.vocab = parsed;
         }
+        const rawQ = localStorage.getItem(QUOTES_KEY);
+        if (rawQ) {
+          const parsedQ = JSON.parse(rawQ);
+          if (Array.isArray(parsedQ)) state.quotes = parsedQ;
+        }
         const savedUrl = localStorage.getItem(WORKER_KEY);
         state.workerUrl = savedUrl ? savedUrl.replace(/\/+$/, "") : DEFAULT_WORKER_URL;
+        state.sheetUrl = localStorage.getItem(SHEET_KEY) || "";
+        const rawRead = localStorage.getItem(READ_KEY);
+        if (rawRead) {
+          const arr = JSON.parse(rawRead);
+          if (Array.isArray(arr)) state.readIds = arr.slice(-200);
+        }
+        const rawLiked = localStorage.getItem(LIKED_KEY);
+        if (rawLiked) {
+          const larr = JSON.parse(rawLiked);
+          if (Array.isArray(larr)) state.likedIds = larr.slice(-200);
+        }
+        const rawStats = localStorage.getItem(STATS_KEY);
+        const today = getTodayStr();
+        if (rawStats) {
+          const st = JSON.parse(rawStats);
+          if (st.date === today) {
+            state.dailyStats = st;
+          } else {
+            const yesterday = new Date(Date.now() - 86400000);
+            const yStr = `${yesterday.getFullYear()}-${String(yesterday.getMonth() + 1).padStart(2, "0")}-${String(yesterday.getDate()).padStart(2, "0")}`;
+            state.dailyStats = { date: today, count: 0, streak: st.date === yStr ? (st.streak || 1) + 1 : 1 };
+          }
+        }
+        state.darkMode = localStorage.getItem(DARK_KEY) === "1";
       } catch (e) {
         state.workerUrl = DEFAULT_WORKER_URL;
       }
       document.getElementById("input-worker-url").value = state.workerUrl;
+      document.getElementById("input-sheet-url").value = state.sheetUrl;
+      applyDarkMode();
+      renderDailyGoal();
+    }
+
+    function applyDarkMode() {
+      document.documentElement.classList.toggle("dark", state.darkMode);
+      const btn = document.getElementById("btn-dark-mode");
+      if (btn) btn.textContent = state.darkMode ? "☀️" : "🌙";
+    }
+
+    function renderDailyGoal() {
+      const { count, streak } = state.dailyStats;
+      const textEl = document.getElementById("daily-goal-text");
+      const streakEl = document.getElementById("streak-text");
+      if (textEl) textEl.textContent = `今天已隨手滑了 ${count} 則`;
+      if (streakEl) streakEl.textContent = `🔥 連續 ${streak} 天`;
+    }
+
+    function syncToSheetSilent() {
+      if (!state.sheetUrl) return;
+      try {
+        fetch(state.sheetUrl, {
+          method: "POST",
+          mode: "no-cors",
+          headers: { "Content-Type": "text/plain" },
+          body: JSON.stringify({ vocab: state.vocab, quotes: state.quotes, syncedAt: new Date().toISOString() })
+        }).catch(() => {});
+      } catch (e) {}
     }
 
     function saveStorage() {
       try {
         localStorage.setItem(STORAGE_KEY, JSON.stringify(state.vocab));
+        localStorage.setItem(QUOTES_KEY, JSON.stringify(state.quotes));
       } catch (e) {}
+      syncToSheetSilent();
     }
 
     // Toast
@@ -463,12 +643,15 @@
       window.speechSynthesis.speak(utter);
     }
 
-    // Fetch helper with timeout
-    async function fetchWithTimeout(url, ms = 5000) {
+    // Fetch helper with timeout (supports optional fetch options)
+    async function fetchWithTimeout(url, optionsOrMs = 5000, maybeMs = 5000) {
+      const isObj = typeof optionsOrMs === "object" && optionsOrMs !== null;
+      const options = isObj ? optionsOrMs : {};
+      const ms = isObj ? maybeMs : optionsOrMs;
       const ctrl = new AbortController();
       const timer = setTimeout(() => ctrl.abort(), ms);
       try {
-        return await fetch(url, { signal: ctrl.signal });
+        return await fetch(url, { ...options, signal: ctrl.signal });
       } finally {
         clearTimeout(timer);
       }
@@ -481,16 +664,28 @@
         statusEl.textContent = "🟡 範例模式";
         return;
       }
-      statusEl.textContent = "🔄 抓取鳴潮/絕區零中…";
+      statusEl.textContent = "🔄 抓取遊戲與迷因看板中…";
       try {
         const res = await fetchWithTimeout(`${state.workerUrl}/feed?subs=${encodeURIComponent(SUBREDDITS)}`, 7000);
         if (!res.ok) throw new Error("HTTP " + res.status);
         const data = await res.json();
         if (data && Array.isArray(data.posts) && data.posts.length > 0) {
           const customPosts = state.posts.filter(p => String(p.id).startsWith("custom-"));
-          state.posts = [...customPosts, ...data.posts];
+          const unread = data.posts.filter(p => !state.readIds.includes(p.id));
+          const freshPool = unread.length > 0 ? unread : data.posts;
+          // Guarantee Post #1 is effortless (image post or super short meme), then alternate light <-> game
+          const easySubs = new Set(["r/mildlyinteresting", "r/showerthoughts", "r/dadjokes", "r/jokes"]);
+          const lightList = freshPool.filter(p => p.image || easySubs.has((p.sub || "").toLowerCase()) || p.chill);
+          const deepList = freshPool.filter(p => !lightList.includes(p));
+          const interleaved = [];
+          const maxLen = Math.max(lightList.length, deepList.length);
+          for (let i = 0; i < maxLen; i++) {
+            if (i < lightList.length) interleaved.push(lightList[i]);
+            if (i < deepList.length) interleaved.push(deepList[i]);
+          }
+          state.posts = [...customPosts, ...interleaved];
           state.currentIdx = 0;
-          statusEl.textContent = "🟢 即時看板（鳴潮 / 絕區零）";
+          statusEl.textContent = "🟢 即時動態";
           statusEl.className = "text-[11px] px-2 py-0.5 rounded-full bg-emerald-100 text-emerald-800 font-medium";
           renderPost();
         } else {
@@ -508,22 +703,49 @@
       return filtered.length > 0 ? filtered : state.posts;
     }
 
-    // Tokenize sentence into clickable words
+    // Tokenize sentence into clickable words & merged 2-word highlighted phrases
     function renderInteractiveText(text) {
       const tokens = text.split(/([A-Za-z]+(?:'[A-Za-z]+)?)/g);
-      return tokens.map(tok => {
-        if (/^[A-Za-z]+(?:'[A-Za-z]+)?$/.test(tok)) {
-          const lower = tok.toLowerCase();
-          const entry = state.vocab[lower];
-          let cls = "word-token";
-          if (entry && entry.level === 1) cls += " word-lv1";
-          else if (entry && entry.level === 2) cls += " word-lv2";
-          if (state.selectedWord === lower) cls += " word-active";
-          const safeSentence = text.replace(/"/g, "&quot;");
-          return `<span class="${cls}" data-word="${lower}" data-display="${tok}" data-sentence="${safeSentence}">${tok}</span>`;
+      const isWord = (t) => /^[A-Za-z]+(?:'[A-Za-z]+)?$/.test(t);
+      const safeSentence = text.replace(/"/g, "&quot;");
+      const out = [];
+
+      for (let i = 0; i < tokens.length; i++) {
+        const tok = tokens[i];
+        if (!isWord(tok)) {
+          out.push(tok);
+          continue;
         }
-        return tok;
-      }).join("");
+
+        // Check if current word + next word is a saved/active 2-word phrase
+        const hasNextWord = i + 2 < tokens.length && /^\s+$/.test(tokens[i + 1]) && isWord(tokens[i + 2]);
+        if (hasNextWord) {
+          const phraseKey = `${tok} ${tokens[i + 2]}`.toLowerCase();
+          const phraseEntry = state.vocab[phraseKey];
+          const isActivePhrase = state.selectedWord === phraseKey;
+          if ((phraseEntry && (phraseEntry.level === 1 || phraseEntry.level === 2)) || isActivePhrase) {
+            const displayPhrase = `${tok}${tokens[i + 1]}${tokens[i + 2]}`;
+            let cls = "word-token";
+            if (phraseEntry && phraseEntry.level === 1) cls += " word-lv1";
+            else if (phraseEntry && phraseEntry.level === 2) cls += " word-lv2";
+            if (isActivePhrase) cls += " word-active";
+            out.push(`<span class="${cls}" data-word="${phraseKey}" data-display="${displayPhrase}" data-next="" data-sentence="${safeSentence}">${displayPhrase}</span>`);
+            i += 2;
+            continue;
+          }
+        }
+
+        const lower = tok.toLowerCase();
+        const entry = state.vocab[lower];
+        let cls = "word-token";
+        if (entry && entry.level === 1) cls += " word-lv1";
+        else if (entry && entry.level === 2) cls += " word-lv2";
+        if (state.selectedWord === lower) cls += " word-active";
+        const nextW = hasNextWord ? tokens[i + 2] : "";
+        out.push(`<span class="${cls}" data-word="${lower}" data-display="${tok}" data-next="${nextW}" data-sentence="${safeSentence}">${tok}</span>`);
+      }
+
+      return out.join("");
     }
 
     // Render Post
@@ -537,6 +759,23 @@
       document.getElementById("post-sub").textContent = post.sub;
       document.getElementById("post-tag").textContent = post.tag;
       document.getElementById("post-title").innerHTML = renderInteractiveText(post.title);
+      const imgWrap = document.getElementById("post-image-wrap");
+      const imgEl = document.getElementById("post-image");
+      if (post.image) {
+        imgEl.src = post.image;
+        imgWrap.classList.remove("hidden");
+      } else {
+        imgEl.src = "";
+        imgWrap.classList.add("hidden");
+      }
+      const expBox = document.getElementById("explain-box");
+      const expText = document.getElementById("explain-text");
+      if (state.explanations[post.id]) {
+        expText.textContent = state.explanations[post.id];
+        expBox.classList.remove("hidden");
+      } else {
+        expBox.classList.add("hidden");
+      }
 
       // Pre-read chips
       const prereadBox = document.getElementById("preread-box");
@@ -588,6 +827,9 @@
               <button type="button" class="btn-reveal text-[11px] font-medium px-2 py-0.5 rounded bg-slate-100 hover:bg-indigo-50 text-slate-600 hover:text-indigo-700 transition" data-key="${key}" data-has-idioms="${hasIdioms ? "1" : "0"}" data-en="${p.en.replace(/"/g, "&quot;")}">
                 ${btnLabel}
               </button>
+              <button type="button" class="btn-save-quote text-[11px] font-medium px-2 py-0.5 rounded bg-slate-100 hover:bg-amber-50 text-slate-600 hover:text-amber-700 transition" data-en="${p.en.replace(/"/g, "&quot;")}" data-sub="${post.sub}">
+                ⭐ 收藏金句
+              </button>
             </div>
             ${idiomHtml}
             ${zhHtml}
@@ -619,7 +861,10 @@
             <div class="bg-white p-3.5 rounded-xl border border-slate-200/80">
               <div class="flex items-center justify-between mb-1">
                 <span class="text-xs font-semibold text-slate-500">${c.author}</span>
-                <button type="button" class="btn-reveal text-[11px] text-slate-500 hover:text-indigo-600" data-key="${key}" data-has-idioms="${hasIdioms ? "1" : "0"}" data-en="${c.en.replace(/"/g, "&quot;")}">${btnLabel}</button>
+                <div class="flex items-center gap-2">
+                  <button type="button" class="btn-save-quote text-[11px] text-slate-500 hover:text-amber-600" data-en="${c.en.replace(/"/g, "&quot;")}" data-sub="${post.sub}">⭐</button>
+                  <button type="button" class="btn-reveal text-[11px] text-slate-500 hover:text-indigo-600" data-key="${key}" data-has-idioms="${hasIdioms ? "1" : "0"}" data-en="${c.en.replace(/"/g, "&quot;")}">${btnLabel}</button>
+                </div>
               </div>
               <p class="text-sm leading-relaxed text-slate-800">${renderInteractiveText(c.en)}</p>
               ${idiomHtml}
@@ -631,6 +876,19 @@
         commContainer.innerHTML = `<p class="text-xs text-slate-400">點選上方「譯 展開中文」可翻譯整段內容</p>`;
       }
 
+      // Update Heart Like button state
+      const isLiked = state.likedIds.includes(post.id);
+      const heartBtn = document.getElementById("btn-like-post");
+      const heartIcon = document.getElementById("like-heart-icon");
+      const heartText = document.getElementById("like-heart-text");
+      if (heartBtn && heartIcon && heartText) {
+        heartIcon.textContent = isLiked ? "❤️" : "🤍";
+        heartText.textContent = isLiked ? "已喜歡" : "喜歡";
+        heartBtn.className = isLiked
+          ? "px-3 py-2 rounded-xl text-sm font-medium border border-rose-300 bg-rose-50 text-rose-600 transition flex items-center gap-1.5"
+          : "px-3 py-2 rounded-xl text-sm font-medium border border-slate-200 text-slate-600 hover:bg-rose-50 hover:border-rose-200 transition flex items-center gap-1.5";
+      }
+
       updateBadge();
     }
 
@@ -639,23 +897,67 @@
       document.getElementById("vocab-badge").textContent = activeCount;
     }
 
-    // Translate paragraph via Worker
-    async function translateParagraph(key, enText) {
-      if (!state.workerUrl || state.paraTranslations[key]) return;
+    // Fast direct translation (Google GTX direct -> MyMemory -> Worker fallback)
+    async function fastTranslate(text, word = "", sentence = "") {
+      // 1. Direct Google Translate GTX with dt=bd (multi-POS dictionary, ~200ms)
       try {
-        const res = await fetch(`${state.workerUrl}/lookup?sentence=${encodeURIComponent(enText)}`);
-        if (!res.ok) return;
-        const data = await res.json();
-        if (data && data.zh) {
-          state.paraTranslations[key] = data.zh;
-          renderPost();
+        const gRes = await fetchWithTimeout(`https://translate.googleapis.com/translate_a/single?client=gtx&sl=en&tl=zh-TW&dt=t&dt=bd&q=${encodeURIComponent(text)}`, 2500);
+        if (gRes.ok) {
+          const gData = await gRes.json();
+          if (word && Array.isArray(gData?.[1]) && gData[1].length > 0) {
+            const posList = gData[1].map(item => item[0]).filter(Boolean).join("/");
+            const dictText = gData[1]
+              .slice(0, 3)
+              .map(item => `${item[0]}：${(item[1] || []).slice(0, 3).join("、")}`)
+              .join(" ｜ ");
+            if (dictText) return { pos: posList || "vocab", zh: dictText };
+          }
+          const zh = (gData?.[0] || []).map(item => item[0]).join("").trim();
+          if (zh) return { pos: "vocab", zh };
         }
       } catch (e) {}
+
+      // 2. MyMemory fallback
+      try {
+        const mmRes = await fetchWithTimeout(`https://api.mymemory.translated.net/get?q=${encodeURIComponent(text)}&langpair=en|zh-TW`, 3000);
+        if (mmRes.ok) {
+          const mmData = await mmRes.json();
+          const mmText = (mmData?.responseData?.translatedText || "").trim();
+          if (mmText) return { pos: "vocab", zh: mmText };
+        }
+      } catch (e) {}
+
+      // 3. Worker fallback
+      if (state.workerUrl) {
+        try {
+          const q = word
+            ? `word=${encodeURIComponent(word)}&sentence=${encodeURIComponent(sentence)}`
+            : `sentence=${encodeURIComponent(text)}`;
+          const res = await fetchWithTimeout(`${state.workerUrl}/lookup?${q}`, 3500);
+          if (res.ok) {
+            const data = await res.json();
+            if (data && data.zh && !data.zh.includes("暫時無法")) {
+              return { pos: data.pos || "vocab", zh: data.zh };
+            }
+          }
+        } catch (e) {}
+      }
+
+      return null;
     }
 
-    // Lookup Word (local dict first, then live Worker /lookup)
-    async function lookupWord(lower, displayWord, sentence) {
+    // Translate paragraph
+    async function translateParagraph(key, enText) {
+      if (state.paraTranslations[key]) return;
+      const result = await fastTranslate(enText);
+      state.paraTranslations[key] = result ? result.zh : "（暫時無法取得翻譯，請檢查網路連線）";
+      renderPost();
+    }
+
+    // Lookup Word (local dict first, then fastTranslate)
+    async function lookupWord(lower, displayWord, sentence, nextWord = "") {
       state.selectedWord = lower;
+      state.tappedInCurrentPost.add(lower);
       const dictHit = MINI_DICT[lower];
       let entry = state.vocab[lower];
       let needsRemote = false;
@@ -665,12 +967,13 @@
           word: lower,
           level: 1,
           pos: dictHit ? dictHit.pos : "vocab",
-          meaning: dictHit ? dictHit.zh : "🔍 查詢語境釋義中…",
+          meaning: dictHit ? dictHit.zh : "🔍 翻譯中…",
           sentence: sentence || "",
           updatedAt: Date.now()
         };
         if (!dictHit) needsRemote = true;
         state.vocab[lower] = entry;
+        state.lastAutoAddedWord = lower.includes(" ") ? null : lower;
         saveStorage();
         showToast(`已自動收錄「${lower}」→ Lv.1 觀察中`);
       } else {
@@ -678,48 +981,55 @@
           entry.sentence = sentence;
           saveStorage();
         }
-        if (entry.meaning.includes("查詢") || entry.meaning.includes("Worker")) {
+        if (entry.meaning.includes("查詢") || entry.meaning.includes("翻譯中") || entry.meaning.includes("暫時無法")) {
           needsRemote = true;
         }
       }
 
+      const phraseBtn = document.getElementById("btn-lookup-phrase");
+      if (nextWord) {
+        const phrase = `${displayWord || lower} ${nextWord}`;
+        state.nextPhraseCandidate = { phrase: phrase.toLowerCase(), display: phrase, sentence };
+        phraseBtn.textContent = `🔗 連查「${phrase}」`;
+        phraseBtn.classList.remove("hidden");
+      } else {
+        state.nextPhraseCandidate = null;
+        phraseBtn.classList.add("hidden");
+      }
       renderLookupSheet(displayWord || entry.word, entry);
       renderPost();
 
       if (needsRemote) {
-        let translated = false;
-        if (state.workerUrl) {
-          try {
-            const res = await fetchWithTimeout(`${state.workerUrl}/lookup?word=${encodeURIComponent(lower)}&sentence=${encodeURIComponent(sentence || entry.sentence || "")}`, 4000);
-            if (res.ok) {
-              const data = await res.json();
-              if (data && data.zh && !data.zh.includes("暫時無法")) {
-                entry.pos = data.pos || entry.pos;
-                entry.meaning = data.zh;
-                translated = true;
-              }
-            }
-          } catch (e) {}
-        }
-        if (!translated) {
-          try {
-            const mmRes = await fetchWithTimeout(`https://api.mymemory.translated.net/get?q=${encodeURIComponent(lower)}&langpair=en|zh-TW`, 4000);
-            if (mmRes.ok) {
-              const mmData = await mmRes.json();
-              const mmText = mmData?.responseData?.translatedText;
-              if (mmText) {
-                entry.meaning = mmText;
-                translated = true;
-              }
-            }
-          } catch (e) {}
-        }
-        if (!translated && entry.meaning.includes("查詢")) {
-          entry.meaning = "暫時無法取得翻譯（請檢查網路或 Worker）";
+        const ctxSentence = sentence || entry.sentence || "";
+        // Track 1: 0.2s instant dictionary
+        const result = await fastTranslate(lower, lower, ctxSentence);
+        if (result) {
+          entry.pos = result.pos || entry.pos;
+          entry.meaning = result.zh;
+        } else if (entry.meaning.includes("查詢") || entry.meaning.includes("翻譯中")) {
+          entry.meaning = "暫時無法取得翻譯（請檢查網路）";
         }
         saveStorage();
         if (state.selectedWord === lower) {
           renderLookupSheet(displayWord || entry.word, entry);
+        }
+
+        // Track 2: If Worker has GEMINI_API_KEY, upgrade silently to ✨ contextual meaning
+        if (state.workerUrl && ctxSentence) {
+          try {
+            const wRes = await fetchWithTimeout(`${state.workerUrl}/lookup?word=${encodeURIComponent(lower)}&sentence=${encodeURIComponent(ctxSentence)}`, 4500);
+            if (wRes.ok) {
+              const wData = await wRes.json();
+              if (wData && wData.source === "gemini" && wData.zh) {
+                entry.pos = wData.pos || entry.pos;
+                entry.meaning = `✨ ${wData.zh}`;
+                saveStorage();
+                if (state.selectedWord === lower) {
+                  renderLookupSheet(displayWord || entry.word, entry);
+                }
+              }
+            }
+          } catch (e) {}
         }
       }
     }
@@ -769,8 +1079,11 @@
       const fb = document.getElementById("quiz-feedback");
       fb.classList.add("hidden");
 
+      const metaEl = document.getElementById("quiz-votes-meta");
+      if (metaEl) metaEl.textContent = "🗳️ 投票看看大家的選擇";
+
       if (mode === "en2zh") {
-        badge.textContent = "📖 看原句選中文";
+        badge.textContent = "📊 語境投票 · 哪個意思最對味？";
         sentEl.innerHTML = target.sentence.replace(regex, m =>
           `<mark class="bg-indigo-100 text-indigo-900 font-bold px-1.5 py-0.5 rounded">${m}</mark>`
         );
@@ -786,12 +1099,14 @@
         const options = [target.meaning, ...distractors].sort(() => 0.5 - Math.random());
 
         optContainer.innerHTML = options.map(opt =>
-          `<button type="button" class="quiz-opt py-2.5 px-3 rounded-xl border border-slate-200 text-xs sm:text-sm font-semibold text-slate-700 hover:bg-indigo-50 hover:border-indigo-300 transition text-left sm:text-center" data-opt="${opt.replace(/"/g, "&quot;")}" data-ans="${target.meaning.replace(/"/g, "&quot;")}" data-word="${target.word}" data-mode="en2zh">
-            ${opt}
+          `<button type="button" class="quiz-opt relative w-full overflow-hidden py-2.5 px-3.5 rounded-xl border border-slate-200 text-left text-xs sm:text-sm font-semibold text-slate-700 hover:border-indigo-300 transition flex items-center justify-between gap-2" data-opt="${opt.replace(/"/g, "&quot;")}" data-ans="${target.meaning.replace(/"/g, "&quot;")}" data-word="${target.word}" data-mode="en2zh">
+            <span class="poll-bar absolute inset-y-0 left-0 bg-indigo-100/70 transition-all duration-500" style="width: 0%"></span>
+            <span class="relative z-10">${opt}</span>
+            <span class="poll-pct relative z-10 text-xs font-bold text-slate-500 hidden"></span>
           </button>`
         ).join("");
       } else {
-        badge.textContent = "🎧 聽音＋原句挖空";
+        badge.textContent = "📊 填空投票 · 原本是哪個字？";
         sentEl.textContent = target.sentence.replace(regex, "______");
 
         const userWords = Object.values(state.vocab)
@@ -804,8 +1119,10 @@
         const options = [target.word, ...distractors].sort(() => 0.5 - Math.random());
 
         optContainer.innerHTML = options.map(opt =>
-          `<button type="button" class="quiz-opt py-2.5 px-3 rounded-xl border border-slate-200 text-sm font-semibold text-slate-700 hover:bg-indigo-50 hover:border-indigo-300 transition" data-opt="${opt}" data-ans="${target.word}" data-word="${target.word}" data-mode="cloze">
-            ${opt}
+          `<button type="button" class="quiz-opt relative w-full overflow-hidden py-2.5 px-3.5 rounded-xl border border-slate-200 text-left text-sm font-semibold text-slate-700 hover:border-indigo-300 transition flex items-center justify-between gap-2" data-opt="${opt}" data-ans="${target.word}" data-word="${target.word}" data-mode="cloze">
+            <span class="poll-bar absolute inset-y-0 left-0 bg-indigo-100/70 transition-all duration-500" style="width: 0%"></span>
+            <span class="relative z-10">${opt}</span>
+            <span class="poll-pct relative z-10 text-xs font-bold text-slate-500 hidden"></span>
           </button>`
         ).join("");
       }
@@ -814,18 +1131,81 @@
       return true;
     }
 
+    function processCurrentPostCompletion() {
+      const list = getFilteredPosts();
+      const post = list[state.currentIdx];
+      if (!post) return;
+
+      // 1. Mark read & update daily goal
+      if (!state.readIds.includes(post.id)) {
+        state.readIds.push(post.id);
+        state.dailyStats.count += 1;
+        try {
+          localStorage.setItem(READ_KEY, JSON.stringify(state.readIds.slice(-200)));
+          localStorage.setItem(STATS_KEY, JSON.stringify(state.dailyStats));
+        } catch (e) {}
+        renderDailyGoal();
+        if (state.dailyStats.count === DAILY_TARGET) {
+          showToast("🎉 今日 3 篇微目標達標！想繼續滑或收工都沒壓力");
+        }
+      }
+
+      // 2. Passive "scroll-past = mastered": Lv.1 words & phrases in this post NOT tapped -> auto upgrade to Lv.2
+      const fullText = [post.title, ...post.paragraphs.map(p => p.en), ...(post.comments || []).map(c => c.en)].join(" ");
+      const fullLower = fullText.toLowerCase();
+      const wordsInPost = new Set((fullText.match(/[A-Za-z]+(?:'[A-Za-z]+)?/g) || []).map(w => w.toLowerCase()));
+      const autoUpgraded = [];
+      for (const [key, entry] of Object.entries(state.vocab)) {
+        if (entry.level !== 1 || state.tappedInCurrentPost.has(key)) continue;
+        const found = key.includes(" ") ? fullLower.includes(key) : wordsInPost.has(key);
+        if (found) {
+          entry.level = 2;
+          autoUpgraded.push(key);
+        }
+      }
+      if (autoUpgraded.length > 0) {
+        saveStorage();
+        showToast(`✨ 無痛看懂「${autoUpgraded.slice(0, 2).join("、")}」，自動升為熟面孔！`);
+      }
+      state.tappedInCurrentPost.clear();
+    }
+
     function advancePost() {
+      processCurrentPostCompletion();
       const list = getFilteredPosts();
       state.currentIdx = (state.currentIdx + 1) % list.length;
       state.selectedWord = null;
       document.getElementById("lookup-sheet").classList.add("hidden");
       renderPost();
+      const card = document.getElementById("post-card");
+      card.classList.remove("animate-card-pop");
+      void card.offsetWidth;
+      card.classList.add("animate-card-pop");
       window.scrollTo({ top: 0, behavior: "smooth" });
     }
 
     // Render Vocab Modal List
     function renderVocabList() {
       const listEl = document.getElementById("vocab-list");
+      if (state.vocabTab === 4) {
+        if (state.quotes.length === 0) {
+          listEl.innerHTML = `<p class="text-center text-sm text-slate-400 py-8">還沒有收藏金句，閱讀時點「⭐ 收藏金句」就能存下來跟讀練習！</p>`;
+          return;
+        }
+        listEl.innerHTML = state.quotes.map((q, idx) => `
+          <div class="p-3 rounded-xl border border-amber-200/80 bg-amber-50/40 space-y-2">
+            <div class="flex items-center justify-between text-[11px] text-slate-500">
+              <span class="font-semibold text-amber-800">${q.sub || "Reddit"}</span>
+              <button type="button" class="q-del text-slate-400 hover:text-rose-600" data-idx="${idx}">移除</button>
+            </div>
+            <p class="text-xs sm:text-sm text-slate-800 leading-relaxed">${q.en}</p>
+            <div class="flex items-center gap-2">
+              <button type="button" class="q-speak px-2.5 py-1 rounded-lg bg-white border border-slate-200 text-xs font-medium text-indigo-700" data-en="${q.en.replace(/"/g, "&quot;")}">🐢 0.85x 慢速跟讀</button>
+            </div>
+          </div>
+        `).join("");
+        return;
+      }
       const items = Object.values(state.vocab).filter(v => v.level === state.vocabTab);
       if (items.length === 0) {
         listEl.innerHTML = `<p class="text-center text-sm text-slate-400 py-8">目前這個階段還沒有單字，點文章裡的英文單字就會自動收錄！</p>`;
@@ -854,7 +1234,33 @@
     document.addEventListener("click", (e) => {
       const wordEl = e.target.closest(".word-token");
       if (wordEl) {
-        lookupWord(wordEl.dataset.word, wordEl.dataset.display, wordEl.dataset.sentence);
+        lookupWord(wordEl.dataset.word, wordEl.dataset.display, wordEl.dataset.sentence, wordEl.dataset.next || "");
+        return;
+      }
+
+      const quoteBtn = e.target.closest(".btn-save-quote");
+      if (quoteBtn) {
+        const en = quoteBtn.dataset.en;
+        const sub = quoteBtn.dataset.sub;
+        if (!state.quotes.some(q => q.en === en)) {
+          state.quotes.unshift({ en, sub, savedAt: Date.now() });
+          saveStorage();
+          showToast("⭐ 已收藏至「金句跟讀」！");
+        } else {
+          showToast("這句已經在金句本裡囉");
+        }
+        return;
+      }
+
+      if (e.target.closest(".q-speak")) {
+        speakText(e.target.closest(".q-speak").dataset.en, 0.85);
+        return;
+      }
+      if (e.target.closest(".q-del")) {
+        const idx = Number(e.target.closest(".q-del").dataset.idx);
+        state.quotes.splice(idx, 1);
+        saveStorage();
+        renderVocabList();
         return;
       }
 
@@ -890,25 +1296,47 @@
         const targetWord = qOpt.dataset.word;
         const mode = qOpt.dataset.mode;
         const fb = document.getElementById("quiz-feedback");
+        const metaEl = document.getElementById("quiz-votes-meta");
         fb.classList.remove("hidden");
+
         if (chosen === ans) {
-          qOpt.classList.add("bg-emerald-100", "border-emerald-500", "text-emerald-800");
+          const allBtns = [...document.querySelectorAll("#quiz-options .quiz-opt")];
+          const winPct = 76 + Math.floor(Math.random() * 14);
+          let rem = 100 - winPct;
+          allBtns.forEach((btn, i) => {
+            const isAns = btn.dataset.opt === ans;
+            const pct = isAns ? winPct : (i === allBtns.length - 1 ? rem : Math.floor(rem / 2));
+            if (!isAns) rem -= pct;
+            const bar = btn.querySelector(".poll-bar");
+            const pctEl = btn.querySelector(".poll-pct");
+            if (bar) {
+              bar.style.width = `${pct}%`;
+              if (isAns) bar.className = "poll-bar absolute inset-y-0 left-0 bg-emerald-200/70 transition-all duration-500";
+            }
+            if (pctEl) {
+              pctEl.textContent = isAns ? `✓ ${pct}%` : `${pct}%`;
+              pctEl.classList.remove("hidden");
+              if (isAns) pctEl.classList.add("text-emerald-700");
+            }
+            if (isAns) btn.classList.add("border-emerald-500");
+          });
+          if (metaEl) metaEl.textContent = `🗳️ ${120 + Math.floor(Math.random() * 180)} 票 · 投票結束`;
           if (state.vocab[targetWord] && state.vocab[targetWord].level < 3) {
             state.vocab[targetWord].level += 1;
             saveStorage();
             updateBadge();
           }
-          fb.textContent = `答對了！「${targetWord}」自動升級！`;
+          fb.textContent = `✨ 命中！「${targetWord}」已自動升級`;
           fb.className = "text-xs font-semibold text-emerald-700";
           setTimeout(() => {
             document.getElementById("quiz-card").classList.add("hidden");
             advancePost();
-          }, 900);
+          }, 1100);
         } else {
-          qOpt.classList.add("bg-rose-50", "border-rose-300", "text-rose-700");
+          qOpt.classList.add("border-rose-300", "bg-rose-50/60");
           const hint = mode === "en2zh"
-            ? `提示：可以點上方 🔊 聽「${targetWord}」的發音再回想一下`
-            : `提示：這個字在這句的意思是「${state.vocab[targetWord]?.meaning || ""}」`;
+            ? `提示：點上方 🔊 聽「${targetWord}」再選一次`
+            : `提示：這句意思是「${state.vocab[targetWord]?.meaning || ""}」`;
           fb.textContent = hint;
           fb.className = "text-xs font-medium text-rose-600";
         }
@@ -962,6 +1390,50 @@
       renderPost();
     });
 
+    document.getElementById("btn-close-explain").addEventListener("click", () => {
+      document.getElementById("explain-box").classList.add("hidden");
+    });
+
+    document.getElementById("btn-explain-post").addEventListener("click", async () => {
+      const post = getFilteredPosts()[state.currentIdx];
+      if (!post) return;
+      const expBox = document.getElementById("explain-box");
+      const expText = document.getElementById("explain-text");
+
+      if (state.explanations[post.id]) {
+        expText.textContent = state.explanations[post.id];
+        expBox.classList.toggle("hidden");
+        return;
+      }
+
+      expText.textContent = "🧠 正在讀這篇貼文並拆解笑點與黑話…";
+      expBox.classList.remove("hidden");
+
+      if (!state.workerUrl) {
+        expText.textContent = "請先在右上角「收藏」設定你的 Cloudflare Worker 網址並填入 GEMINI_API_KEY。";
+        return;
+      }
+
+      try {
+        const bodyText = post.paragraphs.map(p => p.en).join("\n").slice(0, 800);
+        const res = await fetchWithTimeout(`${state.workerUrl}/explain`, {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ sub: post.sub, title: post.title, body: bodyText })
+        }, 9000);
+        if (!res.ok) throw new Error("HTTP " + res.status);
+        const data = await res.json();
+        if (data && data.explanation) {
+          if (data.ok) state.explanations[post.id] = data.explanation;
+          expText.textContent = data.explanation;
+        } else {
+          expText.textContent = "暫時無法解析這篇的梗，請稍後再試。";
+        }
+      } catch (e) {
+        expText.textContent = "連線解梗失敗（請確認 Worker 已更新至支援 /explain 的版本，且已設定 GEMINI_API_KEY）。";
+      }
+    });
+
     document.getElementById("btn-speak-post").addEventListener("click", () => {
       const post = getFilteredPosts()[state.currentIdx];
       const fullText = [post.title, ...post.paragraphs.map(p => p.en)].join(". ");
@@ -975,9 +1447,16 @@
       renderPost();
     });
 
+    let postsSinceQuiz = 0;
     document.getElementById("btn-next-post").addEventListener("click", () => {
-      const shown = document.getElementById("quiz-card").classList.contains("hidden") && tryShowQuiz();
-      if (!shown) advancePost();
+      postsSinceQuiz += 1;
+      const shouldAsk = postsSinceQuiz >= 4 && document.getElementById("quiz-card").classList.contains("hidden");
+      const shown = shouldAsk && tryShowQuiz();
+      if (shown) {
+        postsSinceQuiz = 0;
+      } else {
+        advancePost();
+      }
     });
 
     document.getElementById("btn-quiz-speak").addEventListener("click", () => {
@@ -1049,8 +1528,63 @@
       fetchLiveFeed();
     });
 
+    document.getElementById("btn-lookup-phrase").addEventListener("click", () => {
+      if (!state.nextPhraseCandidate) return;
+      const { phrase, display, sentence } = state.nextPhraseCandidate;
+      const firstWord = phrase.split(" ")[0];
+      if (state.lastAutoAddedWord && state.lastAutoAddedWord === firstWord && state.vocab[firstWord]) {
+        delete state.vocab[firstWord];
+        state.lastAutoAddedWord = null;
+      }
+      lookupWord(phrase, display, sentence, "");
+    });
+
+    document.getElementById("btn-word-delete").addEventListener("click", () => {
+      if (!state.selectedWord) return;
+      const removed = state.selectedWord;
+      delete state.vocab[removed];
+      state.selectedWord = null;
+      state.lastAutoAddedWord = null;
+      saveStorage();
+      document.getElementById("lookup-sheet").classList.add("hidden");
+      renderPost();
+      showToast(`🗑️ 已移除「${removed}」`);
+    });
+
+    document.getElementById("btn-like-post").addEventListener("click", () => {
+      const post = getFilteredPosts()[state.currentIdx];
+      if (!post) return;
+      const idx = state.likedIds.indexOf(post.id);
+      const heartIcon = document.getElementById("like-heart-icon");
+      if (idx === -1) {
+        state.likedIds.push(post.id);
+        showToast("❤️ 已按讚！超有共鳴");
+      } else {
+        state.likedIds.splice(idx, 1);
+      }
+      try { localStorage.setItem(LIKED_KEY, JSON.stringify(state.likedIds.slice(-200))); } catch (e) {}
+      renderPost();
+      if (heartIcon) {
+        heartIcon.classList.remove("animate-heart");
+        void heartIcon.offsetWidth;
+        heartIcon.classList.add("animate-heart");
+      }
+    });
+
+    document.getElementById("btn-save-sheet").addEventListener("click", () => {
+      const val = document.getElementById("input-sheet-url").value.trim();
+      state.sheetUrl = val;
+      try { localStorage.setItem(SHEET_KEY, val); } catch (e) {}
+      if (val) {
+        syncToSheetSilent();
+        showToast("已儲存並同步至 Google Sheets！");
+      } else {
+        showToast("已清除 Google Sheets 備份網址");
+      }
+    });
+
     document.getElementById("btn-export-json").addEventListener("click", () => {
-      const text = JSON.stringify(state.vocab);
+      const text = JSON.stringify({ vocab: state.vocab, quotes: state.quotes });
       if (navigator.clipboard && navigator.clipboard.writeText) {
         navigator.clipboard.writeText(text).then(() => showToast("已複製單字庫 JSON 備份！")).catch(() => {
           fallbackCopy(text);
@@ -1077,7 +1611,12 @@
       try {
         const data = JSON.parse(document.getElementById("textarea-import").value.trim());
         if (data && typeof data === "object") {
-          state.vocab = { ...state.vocab, ...data };
+          if (data.vocab) {
+            state.vocab = { ...state.vocab, ...data.vocab };
+            if (Array.isArray(data.quotes)) state.quotes = data.quotes;
+          } else {
+            state.vocab = { ...state.vocab, ...data };
+          }
           saveStorage();
           updateBadge();
           renderVocabList();
@@ -1124,6 +1663,41 @@
       document.getElementById("input-custom-title").value = "";
       renderPost();
       showToast("已載入自訂文章，點單字即可查閱！");
+    });
+
+    // Dark mode toggle
+    document.getElementById("btn-dark-mode").addEventListener("click", () => {
+      state.darkMode = !state.darkMode;
+      try { localStorage.setItem(DARK_KEY, state.darkMode ? "1" : "0"); } catch (e) {}
+      applyDarkMode();
+    });
+
+    // Touch swipe left/right on post card (social media feel)
+    let touchStartX = 0;
+    let touchStartY = 0;
+    const postCardEl = document.getElementById("post-card");
+    postCardEl.addEventListener("touchstart", (e) => {
+      if (e.touches.length === 1) {
+        touchStartX = e.touches[0].clientX;
+        touchStartY = e.touches[0].clientY;
+      }
+    }, { passive: true });
+
+    postCardEl.addEventListener("touchend", (e) => {
+      if (e.changedTouches.length !== 1) return;
+      const dx = e.changedTouches[0].clientX - touchStartX;
+      const dy = e.changedTouches[0].clientY - touchStartY;
+      if (Math.abs(dx) > 65 && Math.abs(dx) > Math.abs(dy) * 1.6) {
+        if (dx < 0) {
+          document.getElementById("btn-next-post").click();
+        } else {
+          document.getElementById("btn-prev-post").click();
+        }
+      }
+    }, { passive: true });
+
+    document.getElementById("post-image").addEventListener("error", () => {
+      document.getElementById("post-image-wrap").classList.add("hidden");
     });
 
     // Init
