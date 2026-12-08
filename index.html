@@ -94,6 +94,24 @@
     html.dark #fm-pet-bar { background-color: #1e293b !important; border-color: #334155 !important; }
     /* Lv.3 mastered subtle sparkle & Listen-and-Catch target */
     .word-lv3 { border-bottom: 1.5px dotted #10b981; }
+    .word-speaking {
+      background-color: #6366f1 !important;
+      color: #ffffff !important;
+      border-radius: 5px;
+      padding: 1px 3px;
+      box-shadow: 0 1px 6px rgba(99, 102, 241, 0.35);
+      transition: background-color 0.08s ease, color 0.08s ease;
+    }
+    html.cafe .word-speaking {
+      background-color: #b45309 !important;
+      color: #fffbeb !important;
+      box-shadow: 0 1px 6px rgba(180, 83, 9, 0.35);
+    }
+    html.dark .word-speaking {
+      background-color: #818cf8 !important;
+      color: #0f172a !important;
+      box-shadow: 0 1px 8px rgba(129, 140, 248, 0.45);
+    }
     .word-catch-target {
       background-color: #fef08a !important;
       border-bottom: 2px solid #eab308 !important;
@@ -896,11 +914,11 @@
       window.speechSynthesis.onvoiceschanged = () => pickBestEnglishVoice();
     }
 
-    // Speech (single utterance)
-    function speakText(text, rate = null, onEnd = null) {
+    // Speech (single utterance with optional word-boundary callback)
+    function speakText(text, rate = null, onEnd = null, onBoundary = null) {
       if (!("speechSynthesis" in window)) {
         showToast("此瀏覽器不支援語音朗讀");
-        return;
+        return null;
       }
       window.speechSynthesis.cancel();
       const utter = new SpeechSynthesisUtterance(text);
@@ -908,8 +926,10 @@
       const voice = pickBestEnglishVoice();
       if (voice) utter.voice = voice;
       utter.rate = rate || state.fmRate || 1.0;
+      if (onBoundary) utter.onboundary = onBoundary;
       if (onEnd) utter.onend = onEnd;
       window.speechSynthesis.speak(utter);
+      return utter;
     }
 
     // Mochi Companion Pet UI
@@ -974,7 +994,7 @@
       const paraBox = document.getElementById("post-paragraphs");
       if (btn) btn.textContent = state.fmPlaying ? "⏸ 暫停" : "▶ 伴讀";
       if (eq) eq.classList.toggle("eq-playing", state.fmPlaying);
-      if (spd) spd.textContent = `${state.fmRate.toFixed(2).replace(/\.00$/, ".0")}x`;
+      if (spd) spd.textContent = `${Number(state.fmRate.toFixed(2))}x`;
       if (paraBox) paraBox.classList.toggle("radio-active", state.fmPlaying);
 
       document.querySelectorAll(".para-block").forEach(el => {
@@ -999,7 +1019,63 @@
       updatePetUI();
     }
 
+    let fmKaraokeTimer = null;
+    let fmPlayToken = 0;
+
+    function clearSpeakingWordHighlight() {
+      clearTimeout(fmKaraokeTimer);
+      fmKaraokeTimer = null;
+      document.querySelectorAll(".word-speaking").forEach(el => el.classList.remove("word-speaking"));
+    }
+
+    function highlightWordAtChar(seg, absCharIdx) {
+      const container = seg.type === "title"
+        ? document.getElementById("post-title")
+        : document.querySelector(`.para-block[data-para-idx="${seg.idx}"]`);
+      if (!container) return;
+      const spans = container.querySelectorAll(".word-token[data-start]");
+      let matched = null;
+      for (const sp of spans) {
+        const s = Number(sp.dataset.start);
+        const e = Number(sp.dataset.end);
+        if (absCharIdx >= s && absCharIdx <= e) {
+          matched = sp;
+          break;
+        }
+      }
+      if (!matched) {
+        for (const sp of spans) {
+          if (Number(sp.dataset.start) >= absCharIdx) {
+            matched = sp;
+            break;
+          }
+        }
+      }
+      if (matched) {
+        document.querySelectorAll(".word-speaking").forEach(el => {
+          if (el !== matched) el.classList.remove("word-speaking");
+        });
+        matched.classList.add("word-speaking");
+      }
+    }
+
+    function splitIntoSentencesWithOffsets(text) {
+      const chunks = [];
+      const re = /[^.!?\n]+(?:[.!?]+["'\])]*)?/g;
+      let m;
+      while ((m = re.exec(text)) !== null) {
+        const raw = m[0];
+        const trimmed = raw.trim();
+        if (!trimmed) continue;
+        const leadSpaces = raw.length - raw.trimStart().length;
+        chunks.push({ text: trimmed, offset: m.index + leadSpaces });
+      }
+      return chunks.length ? chunks : [{ text, offset: 0 }];
+    }
+
     function stopFm(resetSeg = false) {
+      fmPlayToken += 1;
+      clearSpeakingWordHighlight();
       state.fmPlaying = false;
       if (resetSeg) {
         state.fmSegIdx = -1;
@@ -1019,6 +1095,9 @@
         updatePetUI("🎧 這篇聽完囉！點「下一則」繼續滑～");
         return;
       }
+      fmPlayToken += 1;
+      const myToken = fmPlayToken;
+      clearSpeakingWordHighlight();
       state.fmSegIdx = segIndex;
       state.fmPlaying = true;
       if (!state.catchWord && !state.catchDone) {
@@ -1026,12 +1105,73 @@
         if (state.catchWord) renderPost();
       }
       updateFmUI();
+
       const seg = state.fmSegments[segIndex];
-      speakText(seg.text, state.fmRate, () => {
-        if (state.fmPlaying && state.fmSegIdx === segIndex) {
+      const sentences = splitIntoSentencesWithOffsets(seg.text);
+
+      function playSentenceIdx(sIdx) {
+        if (!state.fmPlaying || myToken !== fmPlayToken) return;
+        if (sIdx >= sentences.length) {
+          clearSpeakingWordHighlight();
           playFmSegment(segIndex + 1);
+          return;
         }
-      });
+        const chunk = sentences[sIdx];
+        let boundaryFired = false;
+
+        // Collect word spans belonging to this sentence for Android fallback karaoke timer
+        const container = seg.type === "title"
+          ? document.getElementById("post-title")
+          : document.querySelector(`.para-block[data-para-idx="${seg.idx}"]`);
+        const chunkEnd = chunk.offset + chunk.text.length;
+        const chunkWords = [];
+        if (container) {
+          container.querySelectorAll(".word-token[data-start]").forEach(sp => {
+            const st = Number(sp.dataset.start);
+            if (st >= chunk.offset && st < chunkEnd) chunkWords.push(sp);
+          });
+        }
+
+        // Start calibrated fallback karaoke stepper (auto-cancels if native onboundary fires)
+        let fbIdx = 0;
+        function stepFallback() {
+          if (boundaryFired || !state.fmPlaying || myToken !== fmPlayToken || fbIdx >= chunkWords.length) return;
+          const sp = chunkWords[fbIdx];
+          document.querySelectorAll(".word-speaking").forEach(el => {
+            if (el !== sp) el.classList.remove("word-speaking");
+          });
+          sp.classList.add("word-speaking");
+          const wLen = (sp.textContent || "").trim().length;
+          const baseMs = Math.max(190, Math.min(620, 145 + wLen * 44));
+          const delay = Math.round(baseMs / (state.fmRate || 1.0));
+          fbIdx += 1;
+          fmKaraokeTimer = setTimeout(stepFallback, delay);
+        }
+
+        clearTimeout(fmKaraokeTimer);
+        fmKaraokeTimer = setTimeout(stepFallback, 120);
+
+        speakText(
+          chunk.text,
+          state.fmRate,
+          () => {
+            clearTimeout(fmKaraokeTimer);
+            if (state.fmPlaying && myToken === fmPlayToken) {
+              playSentenceIdx(sIdx + 1);
+            }
+          },
+          (ev) => {
+            if (!state.fmPlaying || myToken !== fmPlayToken) return;
+            if (typeof ev.charIndex === "number") {
+              boundaryFired = true;
+              clearTimeout(fmKaraokeTimer);
+              highlightWordAtChar(seg, chunk.offset + ev.charIndex);
+            }
+          }
+        );
+      }
+
+      playSentenceIdx(0);
     }
 
     // Fetch helper with timeout (supports optional fetch options)
@@ -1101,8 +1241,11 @@
       const safeSentence = text.replace(/"/g, "&quot;");
       const out = [];
 
+      let cursor = 0;
       for (let i = 0; i < tokens.length; i++) {
         const tok = tokens[i];
+        const startPos = cursor;
+        cursor += tok.length;
         if (!isWord(tok)) {
           out.push(tok);
           continue;
@@ -1116,16 +1259,19 @@
           const isActivePhrase = state.selectedWord === phraseKey;
           if ((phraseEntry && (phraseEntry.level === 1 || phraseEntry.level === 2)) || isActivePhrase) {
             const displayPhrase = `${tok}${tokens[i + 1]}${tokens[i + 2]}`;
+            const endPos = startPos + displayPhrase.length;
+            cursor = endPos;
             let cls = "word-token";
             if (phraseEntry && phraseEntry.level === 1) cls += " word-lv1";
             else if (phraseEntry && phraseEntry.level === 2) cls += " word-lv2";
             if (isActivePhrase) cls += " word-active";
-            out.push(`<span class="${cls}" data-word="${phraseKey}" data-display="${displayPhrase}" data-next="" data-sentence="${safeSentence}">${displayPhrase}</span>`);
+            out.push(`<span class="${cls}" data-start="${startPos}" data-end="${endPos}" data-word="${phraseKey}" data-display="${displayPhrase}" data-next="" data-sentence="${safeSentence}">${displayPhrase}</span>`);
             i += 2;
             continue;
           }
         }
 
+        const endPos = startPos + tok.length;
         const lower = tok.toLowerCase();
         const entry = state.vocab[lower];
         let cls = "word-token";
@@ -1135,7 +1281,7 @@
         if (state.fmPlaying && state.catchWord && !state.catchDone && lower === state.catchWord) cls += " word-catch-target";
         if (state.selectedWord === lower) cls += " word-active";
         const nextW = hasNextWord ? tokens[i + 2] : "";
-        out.push(`<span class="${cls}" data-word="${lower}" data-display="${tok}" data-next="${nextW}" data-sentence="${safeSentence}">${tok}</span>`);
+        out.push(`<span class="${cls}" data-start="${startPos}" data-end="${endPos}" data-word="${lower}" data-display="${tok}" data-next="${nextW}" data-sentence="${safeSentence}">${tok}</span>`);
       }
 
       return out.join("");
@@ -2189,12 +2335,14 @@
     });
 
     document.getElementById("btn-fm-speed").addEventListener("click", () => {
-      const speeds = [0.85, 1.0, 1.15];
-      const nextIdx = (speeds.indexOf(state.fmRate) + 1) % speeds.length;
+      const speeds = [0.6, 0.7, 0.8, 0.9, 1.0, 1.15];
+      const curIdx = speeds.findIndex(s => Math.abs(s - state.fmRate) < 0.03);
+      const nextIdx = (curIdx + 1) % speeds.length;
       state.fmRate = speeds[nextIdx];
       saveMetaV3();
       updateFmUI();
-      showToast(`🎙️ 電台語速切換為 ${state.fmRate}x`);
+      const label = state.fmRate <= 0.7 ? `${state.fmRate}x（超清晰慢速 🐢）` : `${state.fmRate}x`;
+      showToast(`🎙️ 電台語速切換為 ${label}`);
       if (state.fmPlaying) playFmSegment(state.fmSegIdx);
     });
 
