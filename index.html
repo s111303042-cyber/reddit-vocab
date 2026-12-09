@@ -527,7 +527,21 @@
 
       <!-- Post Title, Image & Body -->
       <div class="p-5 space-y-4">
+        <div id="onion-guess-box" class="hidden rounded-xl bg-amber-50/85 border border-amber-200 px-3.5 py-2.5 flex items-center justify-between gap-2 flex-wrap text-xs">
+          <span class="font-bold text-amber-900">🕵️ 盲測：這是真實奇聞，還是洋蔥惡搞？</span>
+          <div class="flex items-center gap-1.5 shrink-0">
+            <button type="button" class="btn-onion-guess px-2.5 py-1 rounded-lg bg-white border border-amber-300 hover:bg-amber-100 font-semibold text-amber-900 transition" data-guess="atlas">🌍 真實奇聞</button>
+            <button type="button" class="btn-onion-guess px-2.5 py-1 rounded-lg bg-white border border-emerald-300 hover:bg-emerald-100 font-semibold text-emerald-800 transition" data-guess="onion">🧅 洋蔥惡搞</button>
+          </div>
+        </div>
         <h2 id="post-title" class="text-lg sm:text-xl font-bold text-slate-900 leading-snug"></h2>
+        <div id="icebreaker-box" class="hidden rounded-xl bg-indigo-50/75 border border-indigo-200/80 px-3.5 py-2.5 text-xs space-y-1.5">
+          <div class="flex items-center justify-between gap-2">
+            <span class="font-bold text-indigo-700">🧋 晶晶體 3 秒破冰</span>
+            <button id="btn-toggle-full-chinglish" type="button" class="text-[11px] font-semibold px-2 py-0.5 rounded-full border border-indigo-200 bg-white text-indigo-700 hover:bg-indigo-100 transition">🧋 全篇晶晶體：關</button>
+          </div>
+          <p id="icebreaker-text" class="text-slate-700 leading-relaxed"></p>
+        </div>
         <div id="explain-box" class="hidden rounded-xl bg-amber-50/90 border border-amber-200 p-3.5 text-sm leading-relaxed text-amber-950 space-y-1">
           <div class="flex items-center justify-between">
             <span class="text-xs font-bold text-amber-700">💡 鄉民解梗 / 黑話解析</span>
@@ -581,6 +595,7 @@
             </div>
             <p id="reply-before-after" class="text-slate-700 leading-relaxed"></p>
             <p id="reply-tip" class="text-[11px] text-indigo-700 font-medium"></p>
+            <p id="reply-calque" class="hidden text-[11px] text-emerald-700 font-semibold"></p>
           </div>
         </div>
       </div>
@@ -955,11 +970,19 @@
       vocabTab: 1,
       paraReveal: {},
       paraTranslations: {},
+      onionHints: {},
       explanations: {},
       commentExplanations: {},
       rewrites: {},
       activeTone: {},
       npcTyping: {},
+      fullChinglishMode: false,
+      icebreakers: {},
+      chinglishFull: {},
+      onionGuessed: {},
+      theaterNext: null,
+      theaterLoading: false,
+      postsSinceTheater: 0,
       // Readit FM runtime
       fmPlaying: false,
       fmWasPlayingBeforeLookup: false,
@@ -1022,6 +1045,7 @@
           if (typeof m.sfxEnabled === "boolean") state.sfxEnabled = m.sfxEnabled;
           if (typeof m.lifetimeWords === "number") state.lifetimeWords = m.lifetimeWords;
           if (typeof m.petSnacks === "number") state.petSnacks = m.petSnacks;
+          if (typeof m.fullChinglishMode === "boolean") state.fullChinglishMode = m.fullChinglishMode;
         }
         state.darkMode = state.theme === "dark";
       } catch (e) {
@@ -1043,7 +1067,8 @@
           autoSpeakWord: state.autoSpeakWord,
           sfxEnabled: state.sfxEnabled,
           lifetimeWords: state.lifetimeWords,
-          petSnacks: state.petSnacks
+          petSnacks: state.petSnacks,
+          fullChinglishMode: state.fullChinglishMode
         }));
       } catch (e) {}
     }
@@ -1581,30 +1606,74 @@
 
       document.getElementById("feed-progress").textContent = `${state.currentIdx + 1} / ${list.length}`;
       const subEl = document.getElementById("post-sub");
-      subEl.textContent = post.sub;
       const accentBar = document.getElementById("post-accent-bar");
       const subLow = (post.sub || "").toLowerCase();
-      if (subLow.includes("onion")) {
-        subEl.className = "text-xs font-bold px-2.5 py-0.5 rounded-full bg-emerald-50 text-emerald-700 border border-emerald-200";
-        if (accentBar) accentBar.className = "h-1.5 w-full bg-gradient-to-r from-emerald-400 via-teal-500 to-cyan-500";
-      } else if (subLow.includes("atlas")) {
-        subEl.className = "text-xs font-bold px-2.5 py-0.5 rounded-full bg-amber-50 text-amber-800 border border-amber-200";
-        if (accentBar) accentBar.className = "h-1.5 w-full bg-gradient-to-r from-amber-400 via-orange-500 to-rose-400";
-      } else if (subLow.includes("joke") || subLow.includes("shower") || subLow.includes("mildly")) {
-        subEl.className = "text-xs font-bold px-2.5 py-0.5 rounded-full bg-rose-50 text-rose-700 border border-rose-200";
-        if (accentBar) accentBar.className = "h-1.5 w-full bg-gradient-to-r from-pink-500 via-rose-500 to-orange-400";
+      const isOnionOrAtlas = subLow.includes("onion") || subLow.includes("atlas");
+      const onionMasked = isOnionOrAtlas && !state.onionGuessed[post.id];
+      const onionBox = document.getElementById("onion-guess-box");
+      if (onionBox) onionBox.classList.toggle("hidden", !onionMasked);
+
+      if (onionMasked) {
+        subEl.textContent = "🕵️ 神秘來源";
+        subEl.className = "text-xs font-bold px-2.5 py-0.5 rounded-full bg-slate-100 text-slate-700 border border-slate-300";
+        if (accentBar) accentBar.className = "h-1.5 w-full bg-gradient-to-r from-amber-400 via-rose-400 to-indigo-500";
       } else {
-        subEl.className = "text-xs font-bold px-2.5 py-0.5 rounded-full bg-indigo-50 text-indigo-700 border border-indigo-200";
-        if (accentBar) accentBar.className = "h-1.5 w-full bg-gradient-to-r from-indigo-500 via-violet-500 to-fuchsia-500";
+        subEl.textContent = post.sub;
+        if (subLow.includes("onion")) {
+          subEl.className = "text-xs font-bold px-2.5 py-0.5 rounded-full bg-emerald-50 text-emerald-700 border border-emerald-200";
+          if (accentBar) accentBar.className = "h-1.5 w-full bg-gradient-to-r from-emerald-400 via-teal-500 to-cyan-500";
+        } else if (subLow.includes("atlas")) {
+          subEl.className = "text-xs font-bold px-2.5 py-0.5 rounded-full bg-amber-50 text-amber-800 border border-amber-200";
+          if (accentBar) accentBar.className = "h-1.5 w-full bg-gradient-to-r from-amber-400 via-orange-500 to-rose-400";
+        } else if (subLow.includes("mochitheater")) {
+          subEl.className = "text-xs font-bold px-2.5 py-0.5 rounded-full bg-fuchsia-50 text-fuchsia-700 border border-fuchsia-200";
+          if (accentBar) accentBar.className = "h-1.5 w-full bg-gradient-to-r from-fuchsia-500 via-violet-500 to-indigo-500";
+        } else if (subLow.includes("joke") || subLow.includes("shower") || subLow.includes("mildly")) {
+          subEl.className = "text-xs font-bold px-2.5 py-0.5 rounded-full bg-rose-50 text-rose-700 border border-rose-200";
+          if (accentBar) accentBar.className = "h-1.5 w-full bg-gradient-to-r from-pink-500 via-rose-500 to-orange-400";
+        } else {
+          subEl.className = "text-xs font-bold px-2.5 py-0.5 rounded-full bg-indigo-50 text-indigo-700 border border-indigo-200";
+          if (accentBar) accentBar.className = "h-1.5 w-full bg-gradient-to-r from-indigo-500 via-violet-500 to-fuchsia-500";
+        }
       }
       document.getElementById("post-tag").textContent = post.tag;
       const curTone = state.activeTone[post.id] || "original";
       const rw = curTone !== "original" ? state.rewrites[`${post.id}__${curTone}`] : null;
+      const chinglishParas = (curTone === "original" && state.fullChinglishMode) ? state.chinglishFull[post.id] : null;
       const activeTitle = rw ? rw.title : post.title;
       const activeParagraphs = rw
         ? rw.paragraphs.map((txt) => ({ en: txt, zh: "", idioms: [] }))
-        : post.paragraphs;
+        : (chinglishParas
+            ? chinglishParas.map((txt) => ({ en: txt, zh: "", idioms: [] }))
+            : post.paragraphs);
       document.getElementById("post-title").innerHTML = renderInteractiveText(activeTitle);
+
+      // Icebreaker & Global Full Chinglish UI
+      const iceBox = document.getElementById("icebreaker-box");
+      const iceText = document.getElementById("icebreaker-text");
+      const fullBtn = document.getElementById("btn-toggle-full-chinglish");
+      if (fullBtn) {
+        fullBtn.textContent = state.fullChinglishMode ? "🧋 全篇晶晶體：開" : "🧋 全篇晶晶體：關";
+        fullBtn.className = state.fullChinglishMode
+          ? "text-[11px] font-bold px-2 py-0.5 rounded-full border border-indigo-500 bg-indigo-600 text-white transition"
+          : "text-[11px] font-semibold px-2 py-0.5 rounded-full border border-indigo-200 bg-white text-indigo-700 hover:bg-indigo-100 transition";
+      }
+      if (iceBox && iceText) {
+        const cachedIce = post.icebreaker || state.icebreakers[post.id];
+        if (cachedIce) {
+          iceText.innerHTML = renderInteractiveText(cachedIce);
+          iceBox.classList.remove("hidden");
+        } else if (state.workerUrl) {
+          iceText.textContent = "🧋 Mochi 正在幫你濃縮 3 秒晶晶體破冰…";
+          iceBox.classList.remove("hidden");
+          ensureChinglishForPost(post, "icebreaker");
+        } else {
+          iceBox.classList.add("hidden");
+        }
+      }
+      if (state.fullChinglishMode && curTone === "original" && !chinglishParas && state.workerUrl) {
+        ensureChinglishForPost(post, "full");
+      }
       // Sync tone pills UI
       const toneLabels = { original: "", eli5: "🧸 5歲小孩秒懂版", burnout: "😮‍💨 厭世社畜版", pirate: "🏴‍☠️ 海盜戲精版" };
       document.querySelectorAll("#tone-bar .tone-pill").forEach((btn) => {
@@ -1680,17 +1749,25 @@
               `<span class="text-xs px-2 py-0.5 rounded-md bg-indigo-50 text-indigo-700 border border-indigo-100">🧩 <b>${id.phrase}</b>：${id.zh}</span>`
             ).join("")}</div>`
           : "";
+        const oh = state.onionHints[key];
+        const onionHtml = (rev >= 1)
+          ? (oh
+              ? `<div class="mt-2 rounded-xl bg-amber-50/75 border border-amber-200/80 px-3 py-2 text-xs space-y-1">
+                  <p class="text-slate-800 leading-relaxed font-medium">🧅 ${oh.chunked}</p>
+                  ${(oh.subject || oh.verb) ? `<div class="flex items-center gap-1.5 flex-wrap pt-0.5">
+                    ${oh.subject ? `<span class="px-1.5 py-0.5 rounded bg-sky-100 text-sky-800 font-semibold">主詞：${oh.subject}</span>` : ""}
+                    ${oh.verb ? `<span class="px-1.5 py-0.5 rounded bg-orange-100 text-orange-800 font-semibold">動詞：${oh.verb}</span>` : ""}
+                    ${oh.skeletonZh ? `<span class="text-amber-800 font-medium">${oh.skeletonZh}</span>` : ""}
+                  </div>` : ""}
+                </div>`
+              : (!hasIdioms ? `<p class="mt-2 text-xs text-amber-700 bg-amber-50/70 px-3 py-1.5 rounded-lg">🧅 正在斷句＋標出主詞動詞骨架…</p>` : ""))
+          : "";
         const cachedZh = p.zh || state.paraTranslations[key] || "";
         const zhHtml = (rev >= 2)
           ? `<p class="mt-2 text-sm text-slate-600 bg-slate-50 px-3 py-2 rounded-lg border-l-2 border-indigo-400">${cachedZh || "翻譯中…"}</p>`
           : "";
 
-        let btnLabel = "譯 展開中文";
-        if (hasIdioms) {
-          btnLabel = rev === 0 ? "🧩 拆片語" : (rev === 1 ? "譯 展開中文" : "隱藏翻譯");
-        } else {
-          btnLabel = rev >= 2 ? "隱藏翻譯" : "譯 展開中文";
-        }
+        const btnLabel = rev === 0 ? "🧅 斷句提示" : (rev === 1 ? "譯 展開全中文" : "隱藏提示");
 
         const isReadingThis = state.fmPlaying && state.fmSegments[state.fmSegIdx]?.idx === idx;
         return `
@@ -1708,6 +1785,7 @@
               </button>
             </div>
             ${idiomHtml}
+            ${onionHtml}
             ${zhHtml}
           </div>
         `;
@@ -1854,6 +1932,23 @@
       }
 
       return null;
+    }
+
+    // Fetch Onion Hint (chunking + inline gloss + subject/verb skeleton)
+    async function fetchOnionHint(key, enText) {
+      if (state.onionHints[key] || !state.workerUrl) return;
+      try {
+        const res = await fetchWithTimeout(`${state.workerUrl}/onion-hint`, {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ text: enText })
+        }, 7500);
+        const d = await res.json();
+        if (d && d.ok && d.chunked) {
+          state.onionHints[key] = d;
+          renderPost();
+        }
+      } catch (e) {}
     }
 
     // Translate paragraph
@@ -2263,14 +2358,97 @@
       state.tappedInCurrentPost.clear();
     }
 
+    const chinglishPending = new Set();
+    async function ensureChinglishForPost(post, mode = "icebreaker") {
+      if (!post || !state.workerUrl) return;
+      const reqKey = `${post.id}__${mode}`;
+      if (chinglishPending.has(reqKey)) return;
+      if (mode === "icebreaker" && (post.icebreaker || state.icebreakers[post.id])) return;
+      if (mode === "full" && state.chinglishFull[post.id]) return;
+      chinglishPending.add(reqKey);
+      try {
+        const res = await fetchWithTimeout(`${state.workerUrl}/chinglish`, {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({
+            title: post.title,
+            paragraphs: (post.paragraphs || []).map(p => p.en),
+            mode
+          })
+        }, 8500);
+        const d = await res.json();
+        if (d && d.ok) {
+          if (mode === "icebreaker" && d.icebreaker) {
+            state.icebreakers[post.id] = d.icebreaker;
+          } else if (mode === "full" && Array.isArray(d.paragraphs) && d.paragraphs.length > 0) {
+            state.chinglishFull[post.id] = d.paragraphs;
+          }
+          const cur = getFilteredPosts()[state.currentIdx];
+          if (cur && cur.id === post.id) renderPost();
+        }
+      } catch (e) {
+      } finally {
+        chinglishPending.delete(reqKey);
+      }
+    }
+
+    async function prefetchTheaterPost() {
+      if (!state.workerUrl || state.theaterLoading || state.theaterNext) return;
+      const pool = Object.values(state.vocab).filter(v => (v.level === 1 || v.level === 2) && !v.word.includes(" ") && isValidMeaning(v.meaning));
+      if (pool.length < 2) return;
+      const lv1 = pool.filter(v => v.level === 1);
+      const src = lv1.length >= 2 ? lv1 : pool;
+      const picked = [...src].sort(() => 0.5 - Math.random()).slice(0, 3);
+      state.theaterLoading = true;
+      try {
+        const res = await fetchWithTimeout(`${state.workerUrl}/theater`, {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ words: picked.map(w => ({ word: w.word, meaning: w.meaning })) })
+        }, 9000);
+        const d = await res.json();
+        if (d && d.ok && Array.isArray(d.paragraphs) && d.paragraphs.length > 0) {
+          const paras = d.paragraphs.map(t => ({ en: t, zh: "", idioms: [] }));
+          const wc = ([d.title || "", ...d.paragraphs].join(" ").match(/[A-Za-z]+/g) || []).length;
+          state.theaterNext = {
+            id: `theater-${Date.now()}`,
+            sub: "r/MochiTheater",
+            tag: `🎭 錯字小劇場 · ${wc} 字`,
+            chill: true,
+            title: d.title || "Mochi's Word Chaos",
+            icebreaker: d.icebreaker || "",
+            preread: picked.map(w => ({ word: w.word, hint: w.meaning })),
+            paragraphs: paras,
+            comments: []
+          };
+        }
+      } catch (e) {
+      } finally {
+        state.theaterLoading = false;
+      }
+    }
+
     function advancePost() {
       stopFm(true);
       state.fmWasPlayingBeforeLookup = false;
       const upCard = document.getElementById("reply-upgrade-card");
       if (upCard) upCard.classList.add("hidden");
       processCurrentPostCompletion();
-      const list = getFilteredPosts();
-      state.currentIdx = (state.currentIdx + 1) % list.length;
+      state.postsSinceTheater += 1;
+      if (state.postsSinceTheater >= 3 && state.theaterNext) {
+        const injected = state.theaterNext;
+        state.theaterNext = null;
+        state.postsSinceTheater = 0;
+        const curPost = getFilteredPosts()[state.currentIdx];
+        const insertAt = Math.max(0, state.posts.indexOf(curPost) + 1);
+        state.posts.splice(insertAt, 0, injected);
+        state.currentIdx = getFilteredPosts().indexOf(injected);
+        showToast("🎭 Mochi 用你的單字寫了一篇小劇場！");
+      } else {
+        const list = getFilteredPosts();
+        state.currentIdx = (state.currentIdx + 1) % list.length;
+        if (state.postsSinceTheater >= 1) prefetchTheaterPost();
+      }
       state.selectedWord = null;
       document.getElementById("lookup-sheet").classList.add("hidden");
       renderPost();
@@ -2314,8 +2492,45 @@
       return { target, mode, sentence: shortSent, promptHtml, options, answer };
     }
 
+    async function prefetchCompQuizzes() {
+      if (!state.workerUrl) return;
+      const pool = Object.values(state.vocab).filter(v => (v.level === 1 || v.level === 2) && !v.word.includes(" ") && isValidMeaning(v.meaning));
+      if (pool.length === 0) return;
+      const kinds = ["paraphrase", "vibe"];
+      for (const kind of kinds) {
+        const w = pool[Math.floor(Math.random() * pool.length)];
+        try {
+          const res = await fetchWithTimeout(`${state.workerUrl}/comp-quiz`, {
+            method: "POST",
+            headers: { "Content-Type": "application/json" },
+            body: JSON.stringify({ word: w.word, meaning: w.meaning, kind })
+          }, 8000);
+          const d = await res.json();
+          if (d && d.ok && Array.isArray(d.options) && d.options.length >= 2) {
+            const target = state.vocab[w.word] || w;
+            const ansIdx = Math.max(0, Math.min(d.options.length - 1, d.answer || 0));
+            const answer = d.options[ansIdx];
+            const safeRe = new RegExp(`\\b${w.word.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}\\b`, "i");
+            const badge = kind === "vibe" ? "🌡️ 語氣溫度計" : "🔄 這句其實在說什麼？";
+            const highlighted = d.sentence.replace(safeRe, m => `<mark class="bg-amber-100 text-amber-900 font-bold px-1.5 py-0.5 rounded">${m}</mark>`);
+            const promptHtml = `<span class="inline-block text-[11px] font-bold text-indigo-600 mb-1">${badge} · 跨界重逢</span><br/>${highlighted}<div class="text-xs text-slate-500 mt-1">${d.question}</div>`;
+            state.pollSession.aiQueue.push({
+              target,
+              mode: kind,
+              sentence: d.sentence,
+              promptHtml,
+              options: d.options,
+              answer,
+              explain: d.explain || ""
+            });
+          }
+        } catch (e) {}
+      }
+    }
+
     function startModalPoll() {
-      state.pollSession = { active: true, qIdx: 0, total: 5, correct: 0, combo: 0, maxCombo: 0, graduated: 0, current: buildModalPollQuestion(), answered: false };
+      state.pollSession = { active: true, qIdx: 0, total: 5, correct: 0, combo: 0, maxCombo: 0, graduated: 0, current: buildModalPollQuestion(), answered: false, aiQueue: [] };
+      prefetchCompQuizzes();
       renderVocabList();
     }
 
@@ -2526,6 +2741,36 @@
         return;
       }
 
+      if (e.target.closest("#btn-toggle-full-chinglish")) {
+        state.fullChinglishMode = !state.fullChinglishMode;
+        saveMetaV3();
+        playSfx("tap");
+        showToast(state.fullChinglishMode ? "🧋 已開啟「全篇晶晶體」模式！" : "📄 已切回全英文閱讀");
+        renderPost();
+        return;
+      }
+
+      const onionBtn = e.target.closest(".btn-onion-guess");
+      if (onionBtn) {
+        const post = getFilteredPosts()[state.currentIdx];
+        if (!post) return;
+        const guess = onionBtn.dataset.guess;
+        const isActuallyOnion = (post.sub || "").toLowerCase().includes("onion");
+        const correct = (guess === "onion" && isActuallyOnion) || (guess === "atlas" && !isActuallyOnion);
+        state.onionGuessed[post.id] = true;
+        if (correct) {
+          playSfx("win");
+          burstConfetti();
+          feedPet(2, isActuallyOnion ? "🧅 猜對了！這是 The Onion 惡搞新聞 +2 零食" : "🌍 猜對了！這是 Atlas Obscura 真實奇聞 +2 零食");
+          showToast(isActuallyOnion ? "🎯 猜對！這是 The Onion 惡搞新聞 (+2 🍪)" : "🎯 猜對！這是真實世界奇聞 (+2 🍪)");
+        } else {
+          playSfx("tap");
+          showToast(isActuallyOnion ? "😆 被騙到了！其實這是 The Onion 惡搞" : "🤯 竟然是真的！這是 Atlas Obscura 真實奇聞");
+        }
+        renderPost();
+        return;
+      }
+
       const chipEl = e.target.closest(".preread-chip");
       if (chipEl) {
         lookupWord(chipEl.dataset.word, chipEl.dataset.word, "");
@@ -2535,17 +2780,17 @@
       const revBtn = e.target.closest(".btn-reveal");
       if (revBtn) {
         const k = revBtn.dataset.key;
-        const hasIdioms = revBtn.dataset.hasIdioms === "1";
+        const isPara = k.includes("-p-");
         const cur = state.paraReveal[k] || 0;
-        let next = 0;
-        if (hasIdioms) {
-          next = (cur + 1) % 3;
-        } else {
+        let next = (cur + 1) % 3;
+        if (!isPara && revBtn.dataset.hasIdioms !== "1") {
           next = cur >= 2 ? 0 : 2;
         }
         state.paraReveal[k] = next;
         renderPost();
-        if (next === 2) {
+        if (next === 1 && isPara) {
+          fetchOnionHint(k, revBtn.dataset.en);
+        } else if (next === 2) {
           translateParagraph(k, revBtn.dataset.en);
         }
         return;
@@ -2675,7 +2920,13 @@
       } else if (e.target.closest("#btn-mpoll-next")) {
         state.pollSession.qIdx += 1;
         state.pollSession.answered = false;
-        state.pollSession.current = state.pollSession.qIdx < state.pollSession.total ? buildModalPollQuestion() : null;
+        if (state.pollSession.qIdx >= state.pollSession.total) {
+          state.pollSession.current = null;
+        } else if (state.pollSession.aiQueue && state.pollSession.aiQueue.length > 0) {
+          state.pollSession.current = state.pollSession.aiQueue.shift();
+        } else {
+          state.pollSession.current = buildModalPollQuestion();
+        }
         renderVocabList();
       } else if (e.target.closest(".mpoll-opt")) {
         const ps = state.pollSession;
@@ -2712,7 +2963,9 @@
         const sentZhEl = document.getElementById("mpoll-sent-zh");
         if (foot) foot.classList.remove("hidden");
         if (zhBox && wordZhEl) {
-          wordZhEl.textContent = `💡 ${q.target.word} ＝ ${q.target.meaning}`;
+          wordZhEl.textContent = q.explain
+            ? `💡 ${q.target.word}（${q.target.meaning}）· ${q.explain}`
+            : `💡 ${q.target.word} ＝ ${q.target.meaning}`;
           zhBox.classList.remove("hidden");
           if (q.sentence && sentZhEl) {
             sentZhEl.textContent = "📖 句子翻譯中…";
@@ -2975,6 +3228,7 @@
 
       let enReply = "";
       let tip = "✨ 已幫你轉成自然口語，直接發佈到留言區！";
+      let calque = "";
       try {
         if (state.workerUrl) {
           const r = await fetchWithTimeout(`${state.workerUrl}/reply`, {
@@ -2987,6 +3241,7 @@
             if (d && d.ok && d.en) {
               enReply = d.en;
               if (d.tip) tip = d.tip;
+              if (d.calque) calque = d.calque;
             }
           }
         }
@@ -3023,6 +3278,15 @@
       const card = document.getElementById("reply-upgrade-card");
       document.getElementById("reply-before-after").innerHTML = `<span class="text-slate-500">原本：</span>${text}<br/><span class="text-indigo-700 font-bold">鄉民版：</span>${enReply}`;
       document.getElementById("reply-tip").textContent = tip;
+      const calqueEl = document.getElementById("reply-calque");
+      if (calqueEl) {
+        if (calque) {
+          calqueEl.textContent = calque;
+          calqueEl.classList.remove("hidden");
+        } else {
+          calqueEl.classList.add("hidden");
+        }
+      }
       card.classList.remove("hidden");
       document.getElementById("input-mock-reply").value = "";
       sendBtn.textContent = "送出";
