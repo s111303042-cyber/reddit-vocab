@@ -257,6 +257,24 @@
         box-shadow: 0 0 0 6px rgba(217, 119, 6, 0), 0 0 0 0 rgba(217, 119, 6, 0);
       }
     }
+    .ske-subject {
+      display: inline;
+      border: 2px solid #0284c7;
+      background-color: rgba(14, 165, 233, 0.12);
+      border-radius: 6px;
+      padding: 1px 4px;
+      margin: 0 1px;
+    }
+    .ske-verb {
+      display: inline;
+      border: 2px solid #ea580c;
+      background-color: rgba(249, 115, 22, 0.12);
+      border-radius: 6px;
+      padding: 1px 4px;
+      margin: 0 1px;
+    }
+    html.dark .ske-subject { border-color: #38bdf8; background-color: rgba(56, 189, 248, 0.18); }
+    html.dark .ske-verb { border-color: #fb923c; background-color: rgba(251, 146, 60, 0.18); }
     .word-rect-overlay {
       position: fixed;
       pointer-events: none;
@@ -1597,6 +1615,33 @@
       return out.join("");
     }
 
+    // Render English paragraph with colored rectangular boxes around Subject & Verb (preserving clickable words)
+    function renderParagraphWithSkeleton(text, oh) {
+      if (!oh || (!oh.subject && !oh.verb)) return renderInteractiveText(text);
+      const ranges = [];
+      const addRange = (sub, cls) => {
+        if (!sub || sub.length < 2) return;
+        const idx = text.toLowerCase().indexOf(sub.toLowerCase());
+        if (idx === -1) return;
+        const end = idx + sub.length;
+        if (ranges.some(r => !(end <= r.start || idx >= r.end))) return;
+        ranges.push({ start: idx, end, cls });
+      };
+      addRange(oh.subject, "ske-subject");
+      addRange(oh.verb, "ske-verb");
+      if (ranges.length === 0) return renderInteractiveText(text);
+      ranges.sort((a, b) => a.start - b.start);
+      let cursor = 0;
+      let out = "";
+      for (const r of ranges) {
+        if (r.start > cursor) out += renderInteractiveText(text.slice(cursor, r.start));
+        out += `<span class="${r.cls}">${renderInteractiveText(text.slice(r.start, r.end))}</span>`;
+        cursor = r.end;
+      }
+      if (cursor < text.length) out += renderInteractiveText(text.slice(cursor));
+      return out;
+    }
+
     // Render Post
     function renderPost() {
       const list = getFilteredPosts();
@@ -1752,15 +1797,12 @@
         const oh = state.onionHints[key];
         const onionHtml = (rev >= 1)
           ? (oh
-              ? `<div class="mt-2 rounded-xl bg-amber-50/75 border border-amber-200/80 px-3 py-2 text-xs space-y-1">
-                  <p class="text-slate-800 leading-relaxed font-medium">🧅 ${oh.chunked}</p>
-                  ${(oh.subject || oh.verb) ? `<div class="flex items-center gap-1.5 flex-wrap pt-0.5">
-                    ${oh.subject ? `<span class="px-1.5 py-0.5 rounded bg-sky-100 text-sky-800 font-semibold">主詞：${oh.subject}</span>` : ""}
-                    ${oh.verb ? `<span class="px-1.5 py-0.5 rounded bg-orange-100 text-orange-800 font-semibold">動詞：${oh.verb}</span>` : ""}
-                    ${oh.skeletonZh ? `<span class="text-amber-800 font-medium">${oh.skeletonZh}</span>` : ""}
-                  </div>` : ""}
+              ? `<div class="mt-2 rounded-xl bg-amber-50/75 border border-amber-200/80 px-3 py-1.5 text-xs flex items-center gap-2 flex-wrap">
+                  <span class="px-1.5 py-0.5 rounded border-2 border-sky-600 bg-sky-50 text-sky-800 font-bold">藍框＝主詞</span>
+                  <span class="px-1.5 py-0.5 rounded border-2 border-orange-600 bg-orange-50 text-orange-800 font-bold">橘框＝動詞</span>
+                  ${oh.skeletonZh ? `<span class="text-amber-900 font-medium">💡 ${oh.skeletonZh}</span>` : ""}
                 </div>`
-              : (!hasIdioms ? `<p class="mt-2 text-xs text-amber-700 bg-amber-50/70 px-3 py-1.5 rounded-lg">🧅 正在斷句＋標出主詞動詞骨架…</p>` : ""))
+              : (!hasIdioms ? `<p class="mt-2 text-xs text-amber-700 bg-amber-50/70 px-3 py-1.5 rounded-lg">🧅 正在英文上框出主詞與動詞…</p>` : ""))
           : "";
         const cachedZh = p.zh || state.paraTranslations[key] || "";
         const zhHtml = (rev >= 2)
@@ -1772,7 +1814,7 @@
         const isReadingThis = state.fmPlaying && state.fmSegments[state.fmSegIdx]?.idx === idx;
         return `
           <div class="group para-block ${isReadingThis ? "para-reading" : ""}" data-para-idx="${idx}">
-            <p class="text-[16px] leading-relaxed text-slate-800">${renderInteractiveText(p.en)}</p>
+            <p class="text-[16px] leading-relaxed text-slate-800">${rev >= 1 && oh ? renderParagraphWithSkeleton(p.en, oh) : renderInteractiveText(p.en)}</p>
             <div class="mt-1.5 flex items-center gap-2 flex-wrap">
               <button type="button" class="btn-speak-para text-[11px] font-medium px-2 py-0.5 rounded bg-indigo-50 hover:bg-indigo-100 text-indigo-700 transition" data-para-idx="${idx}">
                 🔊 唸這段
@@ -1944,7 +1986,7 @@
           body: JSON.stringify({ text: enText })
         }, 7500);
         const d = await res.json();
-        if (d && d.ok && d.chunked) {
+        if (d && d.ok && (d.subject || d.verb || d.skeletonZh)) {
           state.onionHints[key] = d;
           renderPost();
         }
