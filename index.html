@@ -1870,7 +1870,7 @@
             vibe: r.vibe || "💬 鄉民回嘴",
             isNpc: true
           }));
-          state.userReplies[post.id].splice(1, 0, ...npcCards);
+          state.userReplies[post.id].push(...npcCards);
           if (Array.isArray(d.comebacks) && d.comebacks.length > 0) {
             state.postComebacks[post.id] = d.comebacks;
           }
@@ -2218,7 +2218,7 @@
           `;
         }).join("");
         if (state.npcTyping[post.id]) {
-          commContainer.innerHTML = `<div class="ml-4 px-3 py-2 rounded-xl border border-indigo-100 bg-indigo-50/60 text-xs text-indigo-700 font-medium animate-pulse">💬 虛擬鄉民正在看你的留言並打字回嘴中…</div>` + commContainer.innerHTML;
+          commContainer.innerHTML += `<div class="ml-4 px-3 py-2 rounded-xl border border-indigo-100 bg-indigo-50/60 text-xs text-indigo-700 font-medium animate-pulse">💬 虛擬鄉民正在看你的留言並打字回嘴中…</div>`;
         }
       } else {
         commContainer.innerHTML = `<p class="text-xs text-slate-400">點選上方「譯 展開中文」可翻譯整段內容</p>`;
@@ -3370,7 +3370,7 @@
         state.tasteProfile.stanceCount = (state.tasteProfile.stanceCount || 0) + 1;
         saveTasteProfile();
         if (!state.userReplies[post.id]) state.userReplies[post.id] = [];
-        state.userReplies[post.id].unshift({
+        state.userReplies[post.id].push({
           author: `u/你 · ⬆️ ${12 + Math.floor(Math.random() * 28)}`,
           en,
           idioms: [],
@@ -3929,7 +3929,7 @@
       lastMockReplyEn = enReply;
       if (!state.userReplies[post.id]) state.userReplies[post.id] = [];
       const votes = 18 + Math.floor(Math.random() * 65);
-      state.userReplies[post.id].unshift({
+      state.userReplies[post.id].push({
         author: `u/你 · ⬆️ ${votes}`,
         en: enReply,
         idioms: [],
@@ -3980,7 +3980,7 @@
               isNpc: true
             }));
             // Insert NPC replies right after the user's newest dark card
-            state.userReplies[post.id].splice(1, 0, ...npcCards);
+            state.userReplies[post.id].push(...npcCards);
             if (Array.isArray(d.comebacks) && d.comebacks.length > 0) {
               state.postComebacks[post.id] = d.comebacks;
             }
