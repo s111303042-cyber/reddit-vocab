@@ -2965,9 +2965,18 @@
         const avgTaps = state.recentTapHistory.length > 0
           ? state.recentTapHistory.reduce((a, b) => a + b, 0) / state.recentTapHistory.length
           : 0;
-        // 優先找還沒看過的貼文；若近期偏累 (avgTaps >= 2.5)，優先挑 chill 輕鬆篇
-        let nextIdx = list.findIndex((p, idx) => idx !== state.currentIdx && !state.seenPostIds.includes(p.id) && (avgTaps < 2.5 || p.chill));
-        if (nextIdx === -1) nextIdx = list.findIndex((p, idx) => idx !== state.currentIdx && !state.seenPostIds.includes(p.id));
+        // 順向往下挑下一篇真正的文章（永遠跳過 isDigest 吃瓜速報卡，不回彈開頭）
+        const findForward = (predicate) => {
+          for (let step = 1; step < list.length; step++) {
+            const idx = (state.currentIdx + step) % list.length;
+            const cand = list[idx];
+            if (cand && !cand.isDigest && predicate(cand, idx)) return idx;
+          }
+          return -1;
+        };
+        let nextIdx = findForward((p) => !state.seenPostIds.includes(p.id) && (avgTaps < 2.5 || p.chill));
+        if (nextIdx === -1) nextIdx = findForward((p) => !state.seenPostIds.includes(p.id));
+        if (nextIdx === -1) nextIdx = findForward(() => true);
         if (nextIdx === -1) nextIdx = (state.currentIdx + 1) % list.length;
         state.currentIdx = nextIdx;
         if (state.postsSinceTheater >= 1) prefetchTheaterPost();
