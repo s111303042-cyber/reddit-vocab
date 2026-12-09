@@ -275,6 +275,55 @@
     }
     html.dark .ske-subject { border-color: #38bdf8; background-color: rgba(56, 189, 248, 0.18); }
     html.dark .ske-verb { border-color: #fb923c; background-color: rgba(251, 146, 60, 0.18); }
+    /* 字上方迷你中文小梯子 (Ruby Gloss) */
+    ruby.word-ladder {
+      ruby-position: over;
+      ruby-align: center;
+      margin: 0 2px;
+    }
+    ruby.word-ladder rt {
+      font-size: 10.5px;
+      line-height: 1.1;
+      font-weight: 700;
+      color: #b45309;
+      background: rgba(254, 243, 199, 0.85);
+      border-radius: 4px;
+      padding: 0 3px;
+      letter-spacing: 0.02em;
+      user-select: none;
+    }
+    html.dark ruby.word-ladder rt {
+      color: #fde68a;
+      background: rgba(180, 83, 9, 0.45);
+    }
+    /* 舒適字級模式 */
+    body.font-comfort .para-text-main {
+      font-size: 18.5px !important;
+      line-height: 1.95 !important;
+    }
+    .para-text-main {
+      line-height: 1.85;
+    }
+    ruby.phrase-ladder {
+      border-bottom: 1.5px dashed rgba(217, 119, 6, 0.55);
+      padding-bottom: 1px;
+    }
+    .breath-line {
+      display: block;
+      margin-bottom: 0.38rem;
+      padding-left: 0.55rem;
+      border-left: 2.5px solid rgba(99, 102, 241, 0.28);
+    }
+    .breath-line:last-child { margin-bottom: 0; }
+    /* 視覺降噪：段落工具列平常低對比淡出 */
+    .para-actions-quiet {
+      opacity: 0.72;
+      transition: opacity 0.2s ease;
+    }
+    .para-block:hover .para-actions-quiet,
+    .para-actions-quiet:focus-within {
+      opacity: 1;
+    }
     .word-rect-overlay {
       position: fixed;
       pointer-events: none;
@@ -405,9 +454,13 @@
         <h1 class="font-extrabold tracking-tight bg-gradient-to-r from-indigo-700 to-violet-600 bg-clip-text text-transparent text-base truncate">Readit</h1>
       </div>
       <div class="flex items-center gap-1.5 shrink-0">
-        <button id="btn-dark-mode" type="button" title="深色護眼模式"
+        <button id="btn-font-comfort" type="button" title="舒適放大字級"
+          class="w-8 h-8 rounded-full text-xs font-extrabold border border-slate-200 bg-slate-100 text-slate-700 hover:bg-slate-200 transition flex items-center justify-center">
+          Aa
+        </button>
+        <button id="btn-dark-mode" type="button" title="護眼主題切換"
           class="w-8 h-8 rounded-full text-sm border border-slate-200 bg-slate-100 text-slate-700 hover:bg-slate-200 transition flex items-center justify-center">
-          🌙
+          ☕
         </button>
         <button id="btn-chill-mode" type="button"
           class="px-2.5 py-1.5 rounded-full text-xs font-medium border border-slate-200 bg-slate-100 text-slate-700 hover:bg-slate-200 transition flex items-center gap-1">
@@ -430,7 +483,10 @@
 
     <!-- Ultra-clean Social Feed Bar (Zero KPI / Zero Homework Pressure) -->
     <div class="flex items-center justify-between text-xs text-slate-500 px-1 gap-2">
-      <span id="feed-status" class="text-[11px] px-2.5 py-0.5 rounded-full bg-slate-200/70 text-slate-600">載入動態中…</span>
+      <div class="flex items-center gap-1.5 flex-wrap">
+        <span id="feed-status" class="text-[11px] px-2.5 py-0.5 rounded-full bg-slate-200/70 text-slate-600">載入動態中…</span>
+        <span id="round-pill" class="text-[11px] px-2 py-0.5 rounded-full bg-emerald-50 text-emerald-700 border border-emerald-200 font-semibold">☕ 本輪 1/5</span>
+      </div>
       <div class="flex items-center gap-2.5">
         <button id="btn-refresh-feed" type="button" class="text-[11px] text-indigo-600 hover:underline font-medium">🔄 換一批</button>
         <span id="feed-progress" class="font-medium text-slate-400">1 / 4</span>
@@ -463,6 +519,12 @@
           <button id="btn-fm-next" type="button" title="下一段" class="w-7 h-7 rounded-xl bg-white/90 border border-slate-200 hover:bg-indigo-50 text-slate-700 text-xs flex items-center justify-center transition">⏭</button>
           <button id="btn-fm-speed" type="button" title="切換語速" class="px-2 h-7 rounded-xl bg-amber-50 border border-amber-200 hover:bg-amber-100 text-amber-800 text-[11px] font-extrabold transition">1.0x</button>
         </div>
+      </div>
+      <div class="flex items-center justify-between gap-2 pt-0.5">
+        <button id="btn-bilingual-radio" type="button"
+          class="w-full py-1.5 px-3 rounded-xl bg-amber-50/90 hover:bg-amber-100 border border-amber-200/90 text-amber-900 text-xs font-bold flex items-center justify-center gap-1.5 transition">
+          <span>🎧</span><span id="radio-btn-label">閉眼聽 2 分鐘（用中文聊剛看過的故事＋核心動詞）</span>
+        </button>
       </div>
       <!-- Listen & Catch Word Challenge Banner -->
       <div id="catch-banner" class="hidden rounded-xl bg-amber-50/90 border border-amber-200 px-3 py-1.5 flex items-center justify-between gap-2 text-xs">
@@ -508,10 +570,6 @@
           <span id="post-radar" class="hidden text-[11px] px-2 py-0.5 rounded-full bg-emerald-50 text-emerald-700 border border-emerald-200 font-semibold"></span>
         </div>
         <div class="flex items-center gap-1.5 shrink-0 flex-wrap justify-end">
-          <button id="btn-toggle-tone" type="button"
-            class="text-xs font-semibold text-violet-700 hover:text-violet-900 bg-violet-50 hover:bg-violet-100 border border-violet-200 px-2.5 py-1 rounded-lg transition">
-            🎭 換語氣
-          </button>
           <button id="btn-explain-post" type="button"
             class="text-xs font-semibold text-amber-700 hover:text-amber-900 bg-amber-50 hover:bg-amber-100 border border-amber-200 px-2.5 py-1 rounded-lg transition">
             💡 解梗
@@ -523,16 +581,7 @@
         </div>
       </div>
 
-      <!-- AI Tone Switcher Bar -->
-      <div id="tone-bar" class="hidden px-5 py-2.5 bg-violet-50/70 border-b border-violet-100 flex items-center justify-between gap-2 flex-wrap">
-        <div class="flex items-center gap-1.5 flex-wrap">
-          <button type="button" class="tone-pill active" data-tone="original">📄 原版</button>
-          <button type="button" class="tone-pill" data-tone="eli5">🧸 5歲小孩秒懂</button>
-          <button type="button" class="tone-pill" data-tone="burnout">😮‍💨 厭世社畜</button>
-          <button type="button" class="tone-pill" data-tone="pirate">🏴‍☠️ 海盜戲精</button>
-        </div>
-        <span id="tone-status" class="text-[11px] font-medium text-violet-700"></span>
-      </div>
+
 
       <!-- Pre-read Key Vocab Preview -->
       <div id="preread-box" class="px-5 py-3 bg-slate-50/80 border-b border-slate-100">
@@ -559,6 +608,7 @@
             <button id="btn-toggle-full-chinglish" type="button" class="text-[11px] font-semibold px-2 py-0.5 rounded-full border border-indigo-200 bg-white text-indigo-700 hover:bg-indigo-100 transition">🧋 全篇晶晶體：關</button>
           </div>
           <p id="icebreaker-text" class="text-slate-700 leading-relaxed"></p>
+          <div id="core-verb-row" class="hidden pt-1.5 border-t border-indigo-200/70 flex items-center gap-1.5 flex-wrap text-[11px]"></div>
         </div>
         <div id="explain-box" class="hidden rounded-xl bg-amber-50/90 border border-amber-200 p-3.5 text-sm leading-relaxed text-amber-950 space-y-1">
           <div class="flex items-center justify-between">
@@ -587,7 +637,20 @@
         <div class="flex items-center justify-between">
           <h3 class="text-xs font-bold uppercase tracking-wider text-slate-500">💬 精選神回覆（口語實戰）</h3>
         </div>
+        <!-- 🔥 一鍵站隊引戰（滑到留言區才看到，零打字門檻） -->
+        <div id="stance-arena-box" class="hidden rounded-2xl bg-gradient-to-br from-orange-50/90 to-amber-50/70 border border-orange-200/80 p-3 space-y-2">
+          <div class="flex items-center justify-between gap-2">
+            <span class="text-xs font-extrabold text-orange-800">🔥 滑到這裡，你站哪一邊？（點一下直接參戰）</span>
+            <span id="stance-poll-badge" class="hidden text-[11px] font-bold px-2 py-0.5 rounded-full bg-orange-100 text-orange-800"></span>
+          </div>
+          <div id="stance-btn-row" class="grid grid-cols-1 sm:grid-cols-2 gap-2"></div>
+        </div>
         <div id="post-comments" class="space-y-3"></div>
+        <!-- ⚡ 一鍵反擊嘴砲卡（槓精跳出來後出現） -->
+        <div id="comeback-arena-box" class="hidden rounded-2xl bg-violet-50/90 border border-violet-200 p-3 space-y-2">
+          <span class="text-xs font-extrabold text-violet-800">⚡ 鄉民吐槽你了！選一張嘴砲卡一鍵反擊：</span>
+          <div id="comeback-btn-row" class="grid grid-cols-1 sm:grid-cols-2 gap-2"></div>
+        </div>
         <!-- Low-friction Mock Reply Box (Chinese / Chinglish / English) -->
         <div class="pt-2 border-t border-slate-200/70 space-y-2">
           <div class="flex items-center justify-between gap-2 flex-wrap">
@@ -669,6 +732,7 @@
         <div id="tip-content" class="hidden space-y-2.5">
           <div id="tip-blocks-wrap" class="hidden flex items-center gap-1.5 flex-wrap"></div>
           <p id="tip-note" class="text-slate-700 leading-relaxed font-medium"></p>
+          <div id="tip-collocs-wrap" class="hidden flex items-center gap-1.5 flex-wrap"></div>
           <div id="tip-scene-wrap" class="hidden rounded-lg bg-white/90 border border-indigo-100 px-2.5 py-2 flex items-start justify-between gap-2">
             <div>
               <p id="tip-scene-en" class="text-slate-800 font-semibold"></p>
@@ -951,6 +1015,7 @@
     const SHEET_KEY = "readit_sheet_url";
     const READ_KEY = "readit_read_ids_v2";
     const LIKED_KEY = "readit_liked_ids_v2";
+    const UPVOTED_CMT_KEY = "readit_upvoted_cmts_v1";
     const STATS_KEY = "readit_daily_stats_v2";
     const DARK_KEY = "readit_dark_mode";
     const DAILY_TARGET = 3;
@@ -979,6 +1044,7 @@
       quotes: [],
       readIds: [],
       likedIds: [],
+      upvotedComments: {},
       userReplies: {},
       dailyStats: { date: getTodayStr(), count: 0, streak: 1 },
       tappedInCurrentPost: new Set(),
@@ -996,6 +1062,20 @@
       npcTyping: {},
       fullChinglishMode: false,
       icebreakers: {},
+      coreVerbs: {},
+      fontComfort: localStorage.getItem("readit_font_comfort_v1") === "1",
+      postTapCounts: {},
+      recentTapHistory: JSON.parse(localStorage.getItem("readit_tap_hist_v1") || "[]"),
+      seenPostIds: JSON.parse(localStorage.getItem("readit_seen_ids_v1") || "[]"),
+      recentLearnedPhrases: JSON.parse(localStorage.getItem("readit_learned_phrases_v1") || "[]"),
+      roundPosts: [],
+      radioPlaying: false,
+      tasteProfile: JSON.parse(localStorage.getItem("readit_taste_v1") || '{"likedTitles":[],"stanceCount":0,"clapbackWins":0}'),
+      digestData: null,
+      digestLoading: false,
+      postStances: {},
+      pickedStances: {},
+      postComebacks: {},
       chinglishFull: {},
       onionGuessed: {},
       theaterNext: null,
@@ -1040,6 +1120,11 @@
           const larr = JSON.parse(rawLiked);
           if (Array.isArray(larr)) state.likedIds = larr.slice(-200);
         }
+        const rawUpCmt = localStorage.getItem(UPVOTED_CMT_KEY);
+        if (rawUpCmt) {
+          const uobj = JSON.parse(rawUpCmt);
+          if (uobj && typeof uobj === "object") state.upvotedComments = uobj;
+        }
         const rawStats = localStorage.getItem(STATS_KEY);
         const today = getTodayStr();
         if (rawStats) {
@@ -1072,6 +1157,7 @@
       document.getElementById("input-worker-url").value = state.workerUrl;
       document.getElementById("input-sheet-url").value = state.sheetUrl;
       applyDarkMode();
+      applyFontComfort();
       renderDailyGoal();
       updatePetUI();
       updateFmUI();
@@ -1096,8 +1182,16 @@
       document.documentElement.classList.toggle("cafe", state.theme === "cafe");
       const btn = document.getElementById("btn-dark-mode");
       if (btn) {
-        btn.textContent = state.theme === "light" ? "☕" : (state.theme === "cafe" ? "📻" : "☀️");
-        btn.title = state.theme === "light" ? "切換深夜咖啡館主題" : (state.theme === "cafe" ? "切換午夜電台主題" : "切換日間清爽主題");
+        btn.textContent = state.theme === "light" ? "📜" : (state.theme === "cafe" ? "🌙" : "☀️");
+        btn.title = state.theme === "light" ? "切換暖米黃紙張護眼" : (state.theme === "cafe" ? "切換柔和深夜模式" : "切換日間清爽模式");
+      }
+    }
+    function applyFontComfort() {
+      document.body.classList.toggle("font-comfort", state.fontComfort);
+      const fb = document.getElementById("btn-font-comfort");
+      if (fb) {
+        fb.classList.toggle("bg-indigo-600", state.fontComfort);
+        fb.classList.toggle("text-white", state.fontComfort);
       }
     }
 
@@ -1542,10 +1636,24 @@
             if (i < lightList.length) interleaved.push(lightList[i]);
             if (i < deepList.length) interleaved.push(deepList[i]);
           }
-          state.posts = [...customPosts, ...interleaved];
+          const digestCard = interleaved.length >= 3 ? {
+            id: "mochi-digest-today",
+            isDigest: true,
+            sub: "r/MochiDaily",
+            tag: "🍉 今日吃瓜頭條 · 3 分鐘",
+            chill: true,
+            title: "🍉 損友 Mochi 的今日海外吃瓜速報",
+            image: "",
+            preread: [],
+            paragraphs: [],
+            comments: [],
+            topIds: interleaved.slice(0, 3).map(p => p.id)
+          } : null;
+          state.posts = digestCard ? [digestCard, ...customPosts, ...interleaved] : [...customPosts, ...interleaved];
           state.currentIdx = 0;
           statusEl.textContent = "🟢 即時動態";
           statusEl.className = "text-[11px] px-2 py-0.5 rounded-full bg-emerald-100 text-emerald-800 font-medium";
+          if (digestCard) fetchMochiDigest(interleaved.slice(0, 3));
           renderPost();
         } else {
           throw new Error("看板暫無資料");
@@ -1615,13 +1723,56 @@
       return out.join("");
     }
 
-    // Render English paragraph with colored rectangular boxes around Subject & Verb (preserving clickable words)
-    function renderParagraphWithSkeleton(text, oh) {
-      if (!oh || (!oh.subject && !oh.verb)) return renderInteractiveText(text);
+    // Render text with multi-word phrase & single-word ruby glosses (keeps all words inside clickable)
+    function renderTextWithGlosses(text, glosses) {
+      if (!Array.isArray(glosses) || glosses.length === 0) return renderInteractiveText(text);
+      const sorted = [...glosses]
+        .filter(g => g && g.word && g.zh)
+        .sort((a, b) => b.word.length - a.word.length);
+      const ranges = [];
+      const low = text.toLowerCase();
+      for (const g of sorted) {
+        const needle = g.word.toLowerCase().trim();
+        if (needle.length < 2) continue;
+        let pos = 0;
+        while (pos < low.length) {
+          const idx = low.indexOf(needle, pos);
+          if (idx === -1) break;
+          const end = idx + needle.length;
+          const prevCh = idx > 0 ? low[idx - 1] : " ";
+          const nextCh = end < low.length ? low[end] : " ";
+          const boundaryOk = !/[a-z]/.test(prevCh) && !/[a-z]/.test(nextCh);
+          if (boundaryOk && !ranges.some(r => !(end <= r.start || idx >= r.end))) {
+            ranges.push({ start: idx, end, zh: g.zh, isPhrase: needle.includes(" ") });
+            break;
+          }
+          pos = idx + 1;
+        }
+      }
+      if (ranges.length === 0) return renderInteractiveText(text);
+      ranges.sort((a, b) => a.start - b.start);
+      let cursor = 0;
+      let out = "";
+      for (const r of ranges) {
+        if (r.start > cursor) out += renderInteractiveText(text.slice(cursor, r.start));
+        const safeZh = String(r.zh).replace(/</g, "&lt;").replace(/>/g, "&gt;");
+        const cls = r.isPhrase ? "word-ladder phrase-ladder" : "word-ladder";
+        out += `<ruby class="${cls}">${renderInteractiveText(text.slice(r.start, r.end))}<rt>${safeZh}</rt></ruby>`;
+        cursor = r.end;
+      }
+      if (cursor < text.length) out += renderInteractiveText(text.slice(cursor));
+      return out;
+    }
+
+    function renderLineWithSkeletonAndGlosses(lineText, oh) {
+      const glosses = (oh && oh.glosses) || [];
+      if (!oh || (!oh.subject && !oh.verb)) {
+        return renderTextWithGlosses(lineText, glosses);
+      }
       const ranges = [];
       const addRange = (sub, cls) => {
         if (!sub || sub.length < 2) return;
-        const idx = text.toLowerCase().indexOf(sub.toLowerCase());
+        const idx = lineText.toLowerCase().indexOf(sub.toLowerCase());
         if (idx === -1) return;
         const end = idx + sub.length;
         if (ranges.some(r => !(end <= r.start || idx >= r.end))) return;
@@ -1629,17 +1780,88 @@
       };
       addRange(oh.subject, "ske-subject");
       addRange(oh.verb, "ske-verb");
-      if (ranges.length === 0) return renderInteractiveText(text);
+      if (ranges.length === 0) return renderTextWithGlosses(lineText, glosses);
       ranges.sort((a, b) => a.start - b.start);
       let cursor = 0;
       let out = "";
       for (const r of ranges) {
-        if (r.start > cursor) out += renderInteractiveText(text.slice(cursor, r.start));
-        out += `<span class="${r.cls}">${renderInteractiveText(text.slice(r.start, r.end))}</span>`;
+        if (r.start > cursor) out += renderTextWithGlosses(lineText.slice(cursor, r.start), glosses);
+        out += `<span class="${r.cls}">${renderTextWithGlosses(lineText.slice(r.start, r.end), glosses)}</span>`;
         cursor = r.end;
       }
-      if (cursor < text.length) out += renderInteractiveText(text.slice(cursor));
+      if (cursor < lineText.length) out += renderTextWithGlosses(lineText.slice(cursor), glosses);
       return out;
+    }
+
+    function renderParagraphWithSkeleton(text, oh) {
+      if (oh && Array.isArray(oh.chunks) && oh.chunks.length >= 2) {
+        return oh.chunks.map(chunk => `<span class="breath-line">${renderLineWithSkeletonAndGlosses(chunk, oh)}</span>`).join("");
+      }
+      return renderLineWithSkeletonAndGlosses(text, oh);
+    }
+
+    function saveTasteProfile() {
+      try { localStorage.setItem("readit_taste_v1", JSON.stringify(state.tasteProfile)); } catch (e) {}
+    }
+
+    async function fetchMochiDigest(topPosts) {
+      if (!state.workerUrl || state.digestLoading || !Array.isArray(topPosts) || topPosts.length === 0) return;
+      state.digestLoading = true;
+      try {
+        const res = await fetchWithTimeout(`${state.workerUrl}/digest`, {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({
+            posts: topPosts.map(p => ({ id: p.id, sub: p.sub, title: p.title, score: p.score || 0 })),
+            taste: state.tasteProfile
+          })
+        }, 8500);
+        const d = await res.json();
+        if (d && d.ok && Array.isArray(d.headlines)) {
+          state.digestData = d;
+          const cur = getFilteredPosts()[state.currentIdx];
+          if (cur && cur.isDigest) renderPost();
+        }
+      } catch (e) {
+      } finally {
+        state.digestLoading = false;
+      }
+    }
+
+    function triggerNpcRepliesForPost(post, enReply) {
+      if (!post || !state.workerUrl) return;
+      state.npcTyping[post.id] = true;
+      renderPost();
+      const postBody = (post.paragraphs || []).map(p => p.en).join(" ").slice(0, 300);
+      fetchWithTimeout(`${state.workerUrl}/npc-reply`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ userReply: enReply, title: post.title, sub: post.sub, body: postBody })
+      }, 9500).then(r => r.json()).then(d => {
+        state.npcTyping[post.id] = false;
+        if (d && d.ok && Array.isArray(d.replies) && d.replies.length > 0) {
+          if (!state.userReplies[post.id]) state.userReplies[post.id] = [];
+          const npcCards = d.replies.map((r) => ({
+            author: `u/${r.author} · ⬆️ ${r.score}`,
+            en: r.body,
+            idioms: [],
+            zh: r.zh || "",
+            vibe: r.vibe || "💬 鄉民回嘴",
+            isNpc: true
+          }));
+          state.userReplies[post.id].splice(1, 0, ...npcCards);
+          if (Array.isArray(d.comebacks) && d.comebacks.length > 0) {
+            state.postComebacks[post.id] = d.comebacks;
+          }
+          playSfx("tap");
+          feedPet(1, `🔥 有 ${npcCards.length} 位鄉民跳出來回你了！`);
+          showToast(`🔥 u/${d.replies[0].author} 回覆了你！滑下面可一鍵反擊`);
+        }
+        renderPost();
+      }).catch(() => {
+        state.npcTyping[post.id] = false;
+        renderPost();
+      });
     }
 
     // Render Post
@@ -1703,34 +1925,51 @@
           ? "text-[11px] font-bold px-2 py-0.5 rounded-full border border-indigo-500 bg-indigo-600 text-white transition"
           : "text-[11px] font-semibold px-2 py-0.5 rounded-full border border-indigo-200 bg-white text-indigo-700 hover:bg-indigo-100 transition";
       }
+      const cvRow = document.getElementById("core-verb-row");
       if (iceBox && iceText) {
         const cachedIce = post.icebreaker || state.icebreakers[post.id];
+        const cv = state.coreVerbs[post.id];
         if (cachedIce) {
           iceText.innerHTML = renderInteractiveText(cachedIce);
           iceBox.classList.remove("hidden");
         } else if (state.workerUrl) {
-          iceText.textContent = "🧋 Mochi 正在幫你濃縮 3 秒晶晶體破冰…";
+          iceText.textContent = "🧋 Mochi 正在幫你濃縮 3 秒破冰＋抓核心動詞…";
           iceBox.classList.remove("hidden");
           ensureChinglishForPost(post, "icebreaker");
         } else {
           iceBox.classList.add("hidden");
         }
+        if (cvRow) {
+          if (cv && cv.word) {
+            const safeW = cv.word.toLowerCase();
+            cvRow.innerHTML = `<span class="font-bold text-orange-700">⚡ 本篇核心動詞：</span>
+              <button type="button" class="word-token px-2 py-0.5 rounded-md bg-orange-100 text-orange-900 font-bold border border-orange-200 hover:bg-orange-200" data-word="${safeW}" data-display="${cv.word}" data-next="" data-sentence="${(cv.collocation || post.title || "").replace(/"/g, "&quot;")}">${cv.word}</button>
+              <span class="text-slate-700 font-medium">${cv.zh || ""}</span>
+              ${cv.collocation ? `<button type="button" class="btn-speak-colloc ml-auto px-2 py-0.5 rounded bg-white border border-slate-200 text-indigo-700 font-semibold hover:bg-indigo-50" data-en="${cv.collocation.replace(/"/g, "&quot;")}">🔊 ${cv.collocation}</button>` : ""}`;
+            cvRow.classList.remove("hidden");
+          } else {
+            cvRow.classList.add("hidden");
+          }
+        }
       }
       if (state.fullChinglishMode && curTone === "original" && !chinglishParas && state.workerUrl) {
         ensureChinglishForPost(post, "full");
       }
-      // Sync tone pills UI
-      const toneLabels = { original: "", eli5: "🧸 5歲小孩秒懂版", burnout: "😮‍💨 厭世社畜版", pirate: "🏴‍☠️ 海盜戲精版" };
-      document.querySelectorAll("#tone-bar .tone-pill").forEach((btn) => {
-        btn.classList.toggle("active", btn.dataset.tone === curTone);
-      });
-      const toneStatus = document.getElementById("tone-status");
-      if (toneStatus && !toneStatus.dataset.loading) {
-        toneStatus.textContent = curTone !== "original" ? `目前顯示：${toneLabels[curTone]}` : "";
+      const roundPill = document.getElementById("round-pill");
+      if (roundPill) {
+        const rpLen = Math.min(5, (state.roundPosts || []).length + 1);
+        roundPill.textContent = `☕ 本輪 ${rpLen}/5`;
       }
-      const toneBtn = document.getElementById("btn-toggle-tone");
-      if (toneBtn) {
-        toneBtn.textContent = curTone !== "original" ? `🎭 ${toneLabels[curTone].split(" ")[0]} 已切換` : "🎭 換語氣";
+      // 跨篇調校：若最近平均查字 >= 2.5 次，自動展開第 1 段的字上方中文小梯子
+      const avgRecentTaps = state.recentTapHistory.length > 0
+        ? state.recentTapHistory.reduce((a, b) => a + b, 0) / state.recentTapHistory.length
+        : 0;
+      if (avgRecentTaps >= 2.5 && activeParagraphs.length > 0) {
+        const k0 = `${post.id}-${curTone}-p-0`;
+        if (!state.paraReveal[k0]) {
+          state.paraReveal[k0] = 1;
+          fetchOnionHint(k0, activeParagraphs[0].en, true);
+        }
       }
       // Familiar word radar (Lv.2 + Lv.3 words present in this post)
       const radarEl = document.getElementById("post-radar");
@@ -1783,8 +2022,50 @@
         prereadBox.classList.add("hidden");
       }
 
-      // Paragraphs
+      // Special Card: 「🍉 今日 3 分鐘海外吃瓜頭條」排在第一篇
       const paraContainer = document.getElementById("post-paragraphs");
+      const stanceBox = document.getElementById("stance-arena-box");
+      const comebackBox = document.getElementById("comeback-arena-box");
+      if (post.isDigest) {
+        document.getElementById("icebreaker-box")?.classList.add("hidden");
+        document.getElementById("preread-box")?.classList.add("hidden");
+        document.getElementById("post-image-wrap")?.classList.add("hidden");
+        if (stanceBox) stanceBox.classList.add("hidden");
+        if (comebackBox) comebackBox.classList.add("hidden");
+        const topPosts = (post.topIds || []).map(id => state.posts.find(x => x.id === id)).filter(Boolean);
+        const dg = state.digestData;
+        const greeting = (dg && dg.mochiGreeting)
+          ? dg.mochiGreeting
+          : (state.tasteProfile.clapbackWins > 0
+              ? `欸嘴砲王（已嗆贏 ${state.tasteProfile.clapbackWins} 次老外），今天外網又出爐三個超扯的瓜，快挑一個看！`
+              : "欸今天海外論壇剛出爐三個最新鮮的瓜，想先看哪一個？直接點進去吃！");
+        const cardsHtml = topPosts.map((tp, idx) => {
+          const h = dg && Array.isArray(dg.headlines) ? dg.headlines.find(x => x.id === tp.id) || dg.headlines[idx] : null;
+          const emoji = (h && h.emoji) || ["🔥", "🍉", "🤯"][idx] || "🍉";
+          const hook = (h && h.hook) || tp.title;
+          return `
+            <button type="button" class="btn-jump-digest w-full text-left p-3.5 rounded-2xl bg-gradient-to-r from-amber-50/90 to-orange-50/70 hover:from-amber-100 hover:to-orange-100 border border-amber-200/90 transition space-y-1 shadow-xs" data-target-id="${tp.id}">
+              <div class="flex items-center justify-between gap-2">
+                <span class="text-[11px] font-bold text-orange-700">${emoji} 頭條 #${idx + 1} · ${tp.sub}</span>
+                <span class="text-[11px] font-bold text-indigo-600">馬上吃瓜 →</span>
+              </div>
+              <p class="text-sm font-extrabold text-slate-900 leading-snug">${hook}</p>
+              <p class="text-xs text-slate-500 truncate">${tp.title}</p>
+            </button>`;
+        }).join("");
+        paraContainer.innerHTML = `
+          <div class="space-y-3">
+            <div class="rounded-2xl bg-indigo-50/80 border border-indigo-200/80 px-4 py-3 flex items-start gap-2.5">
+              <span class="text-2xl leading-none shrink-0">🐱</span>
+              <p class="text-sm font-bold text-indigo-950 leading-relaxed">${greeting}</p>
+            </div>
+            <div class="space-y-2.5">${cardsHtml || '<p class="text-xs text-slate-500">正在幫你挑今天的海外頭條…</p>'}</div>
+            <p class="text-[11px] text-slate-400 text-center pt-1">點上面任一張直接開讀，或按右下角「下一則 →」依序開始今天的一輪！</p>
+          </div>`;
+        document.getElementById("post-comments").innerHTML = `<p class="text-xs text-slate-400">點選上方任一頭條，就能進正文跟老外站隊開聊囉～</p>`;
+        updateBadge();
+        return;
+      }
       paraContainer.innerHTML = activeParagraphs.map((p, idx) => {
         const key = `${post.id}-${curTone}-p-${idx}`;
         const rev = state.paraReveal[key] || 0;
@@ -1795,35 +2076,46 @@
             ).join("")}</div>`
           : "";
         const oh = state.onionHints[key];
-        const onionHtml = (rev >= 1)
+        const hasEasyEn = Boolean(oh && oh.easyEn);
+        const onionHtml = (rev === 1)
           ? (oh
               ? `<div class="mt-2 rounded-xl bg-amber-50/75 border border-amber-200/80 px-3 py-1.5 text-xs flex items-center gap-2 flex-wrap">
                   <span class="px-1.5 py-0.5 rounded border-2 border-sky-600 bg-sky-50 text-sky-800 font-bold">藍框＝主詞</span>
                   <span class="px-1.5 py-0.5 rounded border-2 border-orange-600 bg-orange-50 text-orange-800 font-bold">橘框＝動詞</span>
                   ${oh.skeletonZh ? `<span class="text-amber-900 font-medium">💡 ${oh.skeletonZh}</span>` : ""}
                 </div>`
-              : (!hasIdioms ? `<p class="mt-2 text-xs text-amber-700 bg-amber-50/70 px-3 py-1.5 rounded-lg">🧅 正在英文上框出主詞與動詞…</p>` : ""))
-          : "";
+              : (!hasIdioms ? `<p class="mt-2 text-xs text-amber-700 bg-amber-50/70 px-3 py-1.5 rounded-lg">🧅 正在拆行斷氣並搭好片語／中文梯子…</p>` : ""))
+          : (rev >= 2 && hasEasyEn
+              ? `<div class="mt-2 rounded-xl bg-emerald-50/85 border border-emerald-200 px-3 py-2 text-xs text-emerald-950">
+                  <span class="font-bold text-emerald-700 mr-1">🪜 極簡 A2 英文版：</span>
+                  <span class="text-[14.5px] leading-relaxed">${renderInteractiveText(oh.easyEn)}</span>
+                </div>`
+              : "");
         const cachedZh = p.zh || state.paraTranslations[key] || "";
-        const zhHtml = (rev >= 2)
+        const zhHtml = (rev >= 3)
           ? `<p class="mt-2 text-sm text-slate-600 bg-slate-50 px-3 py-2 rounded-lg border-l-2 border-indigo-400">${cachedZh || "翻譯中…"}</p>`
           : "";
 
-        const btnLabel = rev === 0 ? "🧅 斷句提示" : (rev === 1 ? "譯 展開全中文" : "隱藏提示");
+        const btnLabel = rev === 0
+          ? "🧅 斷氣＋梯子"
+          : (rev === 1
+              ? (hasEasyEn ? "🪜 換成好懂英文" : "譯 展開全中文")
+              : (rev === 2 ? "譯 展開全中文" : "收合提示"));
+        const isQuoteSaved = state.quotes.some(q => q.en === p.en);
 
         const isReadingThis = state.fmPlaying && state.fmSegments[state.fmSegIdx]?.idx === idx;
         return `
           <div class="group para-block ${isReadingThis ? "para-reading" : ""}" data-para-idx="${idx}">
-            <p class="text-[16px] leading-relaxed text-slate-800">${rev >= 1 && oh ? renderParagraphWithSkeleton(p.en, oh) : renderInteractiveText(p.en)}</p>
-            <div class="mt-1.5 flex items-center gap-2 flex-wrap">
-              <button type="button" class="btn-speak-para text-[11px] font-medium px-2 py-0.5 rounded bg-indigo-50 hover:bg-indigo-100 text-indigo-700 transition" data-para-idx="${idx}">
+            <p class="para-text-main text-[16px] text-slate-800">${rev >= 1 && oh ? renderParagraphWithSkeleton(p.en, oh) : renderInteractiveText(p.en)}</p>
+            <div class="para-actions-quiet mt-1.5 flex items-center gap-2 flex-wrap">
+              <button type="button" class="btn-speak-para text-[11px] font-medium px-2 py-0.5 rounded bg-slate-100 hover:bg-indigo-50 text-slate-600 hover:text-indigo-700 transition" data-para-idx="${idx}">
                 🔊 唸這段
               </button>
-              <button type="button" class="btn-reveal text-[11px] font-medium px-2 py-0.5 rounded bg-slate-100 hover:bg-indigo-50 text-slate-600 hover:text-indigo-700 transition" data-key="${key}" data-has-idioms="${hasIdioms ? "1" : "0"}" data-en="${p.en.replace(/"/g, "&quot;")}">
+              <button type="button" class="btn-reveal text-[11px] font-medium px-2 py-0.5 rounded bg-slate-100 hover:bg-amber-50 text-slate-600 hover:text-amber-800 transition" data-key="${key}" data-has-idioms="${hasIdioms ? "1" : "0"}" data-en="${p.en.replace(/"/g, "&quot;")}">
                 ${btnLabel}
               </button>
-              <button type="button" class="btn-save-quote text-[11px] font-medium px-2 py-0.5 rounded bg-slate-100 hover:bg-amber-50 text-slate-600 hover:text-amber-700 transition" data-en="${p.en.replace(/"/g, "&quot;")}" data-sub="${post.sub}">
-                ⭐ 收藏金句
+              <button type="button" title="收藏金句" class="btn-save-quote text-[12px] px-1.5 py-0.5 rounded hover:bg-amber-50 text-slate-400 hover:text-amber-600 transition" data-en="${p.en.replace(/"/g, "&quot;")}" data-sub="${post.sub}">
+                ${isQuoteSaved ? "★" : "☆"}
               </button>
             </div>
             ${idiomHtml}
@@ -1846,13 +2138,15 @@
                 `<span class="text-[11px] px-2 py-0.5 rounded-md bg-indigo-50 text-indigo-700">🧩 <b>${id.phrase}</b>：${id.zh}</span>`
               ).join("")}</div>`
             : "";
+          const cOh = state.onionHints[key];
+          const cSlangBar = (rev >= 1 && cOh && cOh.skeletonZh)
+            ? `<p class="mt-1.5 text-[11px] text-amber-800 bg-amber-50/80 px-2.5 py-1 rounded border border-amber-200/80">💬 ${cOh.skeletonZh}</p>`
+            : (rev === 1 && !cOh && !hasIdioms ? `<p class="mt-1 text-[11px] text-amber-700">💬 正在拆解鄉民縮寫與黑話…</p>` : "");
           const cachedZh = c.zh || state.paraTranslations[key] || "";
           const zhHtml = (rev >= 2)
             ? `<p class="mt-1.5 text-xs text-slate-600 bg-white px-2.5 py-1.5 rounded border-l-2 border-indigo-300">${cachedZh || "翻譯中…"}</p>`
             : "";
-          const btnLabel = hasIdioms
-            ? (rev === 0 ? "🧩 拆片語" : (rev === 1 ? "譯 展開中文" : "隱藏"))
-            : (rev >= 2 ? "隱藏" : "譯 展開中文");
+          const btnLabel = rev === 0 ? "💬 拆黑話" : (rev === 1 ? "譯 展開中文" : "隱藏");
 
           const isMine = c.isMine || String(c.author || "").startsWith("u/你");
           const isNpc = Boolean(c.isNpc);
@@ -1863,21 +2157,40 @@
           const vibeBadge = c.vibe
             ? `<span class="ml-1.5 text-[10px] px-1.5 py-0.5 rounded-full bg-indigo-100 text-indigo-700 font-semibold">${c.vibe}</span>`
             : "";
+          const scoreMatch = String(c.author || "").match(/\s*·\s*⬆️\s*(\d+)/);
+          const cleanAuthor = String(c.author || "u/redditor").replace(/\s*·\s*⬆️\s*\d+/, "").trim();
+          const baseScore = scoreMatch ? Number(scoreMatch[1]) : (Number(c.score) || 1);
+          const cmtUid = `${post.id}::${cleanAuthor}::${String(c.en || "").slice(0, 28)}`;
+          const isUpvoted = Boolean(state.upvotedComments[cmtUid]);
+          const displayScore = baseScore + (isUpvoted ? 1 : 0);
+          const upBtnCls = isUpvoted
+            ? (isMine ? "bg-orange-500/25 border-orange-400 text-orange-300" : "bg-orange-50 border-orange-300 text-[#FF4500]")
+            : (isMine ? "bg-slate-800/80 border-slate-600 text-slate-300 hover:border-orange-400 hover:text-orange-300" : "bg-slate-50 border-slate-200 text-slate-500 hover:border-orange-300 hover:text-[#FF4500]");
+          const upvoteBtnHtml = `<button type="button" class="btn-upvote-cmt inline-flex items-center gap-1 px-1.5 py-0.5 rounded-full border text-[11px] font-bold transition ${upBtnCls}" data-uid="${cmtUid.replace(/"/g, "&quot;")}" title="Reddit 點讚">
+            <svg class="w-3 h-3" viewBox="0 0 24 24" fill="${isUpvoted ? "currentColor" : "none"}" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><path d="M12 4l-8 8h5v8h6v-8h5z"/></svg>
+            <span>${displayScore}</span>
+          </button>`;
+
           const cardCls = isMine
             ? "my-reply-card"
             : (isNpc ? "npc-reply-card border-slate-200/80" : "bg-white border-slate-200/80");
           return `
             <div class="${cardCls} p-3.5 rounded-xl border transition">
               <div class="flex items-center justify-between mb-1 gap-2">
-                <span class="text-xs font-semibold ${isMine ? "my-reply-author" : "text-slate-500"}">${isNpc ? "↳ " : ""}${c.author}${vibeBadge}</span>
+                <div class="flex items-center gap-1.5 flex-wrap min-w-0">
+                  <span class="text-xs font-semibold ${isMine ? "my-reply-author" : "text-slate-500"}">${isNpc ? "↳ " : ""}${cleanAuthor}</span>
+                  ${upvoteBtnHtml}
+                  ${vibeBadge}
+                </div>
                 <div class="flex items-center gap-2 shrink-0">
                   <button type="button" class="btn-explain-comment text-[11px] font-medium ${isMine ? "my-reply-btn" : "text-amber-700 hover:text-amber-900"}" data-ckey="${key}" data-en="${c.en.replace(/"/g, "&quot;")}">💡 解梗</button>
                   <button type="button" class="btn-save-quote text-[11px] ${isMine ? "my-reply-btn" : "text-slate-500 hover:text-amber-600"}" data-en="${c.en.replace(/"/g, "&quot;")}" data-sub="${post.sub}">⭐</button>
                   <button type="button" class="btn-reveal text-[11px] ${isMine ? "my-reply-btn" : "text-slate-500 hover:text-indigo-600"}" data-key="${key}" data-has-idioms="${hasIdioms ? "1" : "0"}" data-en="${c.en.replace(/"/g, "&quot;")}">${btnLabel}</button>
                 </div>
               </div>
-              <p class="text-sm leading-relaxed ${isMine ? "my-reply-text" : "text-slate-800"}">${renderInteractiveText(c.en)}</p>
+              <p class="text-sm leading-relaxed ${isMine ? "my-reply-text" : "text-slate-800"}">${rev >= 1 && cOh && cOh.glosses ? renderTextWithGlosses(c.en, cOh.glosses) : renderInteractiveText(c.en)}</p>
               ${idiomHtml}
+              ${cSlangBar}
               ${zhHtml}
               ${cExpHtml}
             </div>
@@ -1901,6 +2214,64 @@
         heartBtn.className = isLiked
           ? "px-3 py-2 rounded-xl text-sm font-medium border border-rose-300 bg-rose-50 text-rose-600 transition flex items-center gap-1.5"
           : "px-3 py-2 rounded-xl text-sm font-medium border border-slate-200 text-slate-600 hover:bg-rose-50 hover:border-rose-200 transition flex items-center gap-1.5";
+      }
+
+      // 🔥 渲染「一鍵站隊引戰」卡（位於留言區上方）
+      if (stanceBox) {
+        const stances = state.postStances[post.id] || (
+          (post.sub || "").toLowerCase().includes("joke")
+            ? [
+                { emoji: "😂", en: "Okay, that actually got me.", zh: "靠，這梗有中笑點" },
+                { emoji: "🗿", en: "Peak dad joke energy right here.", zh: "冷到結冰的諧音梗" }
+              ]
+            : [
+                { emoji: "🔥", en: "Hard agree, this is actually wild.", zh: "超認同，這也太扯" },
+                { emoji: "🤡", en: "Honestly, I feel like this is overhyped.", zh: "老實說我覺得有點誇張" }
+              ]
+        );
+        const picked = state.pickedStances[post.id];
+        const badgeEl = document.getElementById("stance-poll-badge");
+        const rowEl = document.getElementById("stance-btn-row");
+        stanceBox.classList.remove("hidden");
+        if (badgeEl) {
+          if (picked) {
+            badgeEl.textContent = `🔥 ${picked.pct}% 鄉民跟你同邊！`;
+            badgeEl.classList.remove("hidden");
+          } else {
+            badgeEl.classList.add("hidden");
+          }
+        }
+        if (rowEl) {
+          rowEl.innerHTML = stances.map((s, idx) => {
+            const isChosen = picked && picked.idx === idx;
+            const cls = isChosen
+              ? "border-orange-500 bg-orange-100/90 ring-2 ring-orange-300"
+              : (picked ? "border-slate-200 bg-white/60 opacity-65" : "border-orange-200 bg-white hover:border-orange-400 hover:bg-orange-50");
+            return `
+              <button type="button" class="btn-pick-stance text-left p-2.5 rounded-xl border transition space-y-0.5 ${cls}" data-idx="${idx}" data-en="${s.en.replace(/"/g, "&quot;")}" data-zh="${s.zh.replace(/"/g, "&quot;")}" ${picked ? "disabled" : ""}>
+                <div class="text-xs font-extrabold text-slate-900">${s.emoji} ${s.en}</div>
+                <div class="text-[11px] text-slate-600">${s.zh}</div>
+              </button>`;
+          }).join("");
+        }
+      }
+
+      // ⚡ 渲染「一鍵反擊嘴砲卡」（槓精跳出來後顯示）
+      if (comebackBox) {
+        const cbs = state.postComebacks[post.id];
+        if (Array.isArray(cbs) && cbs.length > 0) {
+          comebackBox.classList.remove("hidden");
+          const cbRow = document.getElementById("comeback-btn-row");
+          if (cbRow) {
+            cbRow.innerHTML = cbs.map((c) => `
+              <button type="button" class="btn-fire-comeback text-left p-2.5 rounded-xl bg-white hover:bg-violet-100/70 border border-violet-200 hover:border-violet-400 transition space-y-0.5" data-en="${c.en.replace(/"/g, "&quot;")}" data-zh="${c.zh.replace(/"/g, "&quot;")}">
+                <div class="text-xs font-extrabold text-violet-950">⚡ ${c.en}</div>
+                <div class="text-[11px] text-violet-700">${c.zh}</div>
+              </button>`).join("");
+          }
+        } else {
+          comebackBox.classList.add("hidden");
+        }
       }
 
       updateBadge();
@@ -1977,16 +2348,21 @@
     }
 
     // Fetch Onion Hint (chunking + inline gloss + subject/verb skeleton)
-    async function fetchOnionHint(key, enText) {
-      if (state.onionHints[key] || !state.workerUrl) return;
+    async function fetchOnionHint(key, enText, extraHelp = false, mode = "paragraph") {
+      if ((state.onionHints[key] && !extraHelp) || !state.workerUrl) return;
+      if (state.onionHints[key] && state.onionHints[key]._extra) return;
       try {
+        const knownWords = Object.values(state.vocab)
+          .filter(v => v.level === 2 || v.level === 3)
+          .map(v => v.word);
         const res = await fetchWithTimeout(`${state.workerUrl}/onion-hint`, {
           method: "POST",
           headers: { "Content-Type": "application/json" },
-          body: JSON.stringify({ text: enText })
-        }, 7500);
+          body: JSON.stringify({ text: enText, knownWords, extraHelp, mode })
+        }, 8500);
         const d = await res.json();
-        if (d && d.ok && (d.subject || d.verb || d.skeletonZh)) {
+        if (d && d.ok && (d.subject || d.verb || d.skeletonZh || (d.glosses && d.glosses.length) || d.easyEn)) {
+          d._extra = Boolean(extraHelp);
           state.onionHints[key] = d;
           renderPost();
         }
@@ -2219,8 +2595,19 @@
         blocksWrap.classList.add("hidden");
       }
 
-      // 2. Friend-style Mochi note
+      // 2. Friend-style Mochi note + Golden Collocations
       document.getElementById("tip-note").textContent = `🐱 ${tip.note}`;
+      const collocsWrap = document.getElementById("tip-collocs-wrap");
+      if (collocsWrap) {
+        if (Array.isArray(tip.collocations) && tip.collocations.length > 0) {
+          collocsWrap.innerHTML = `<span class="text-[11px] font-bold text-indigo-700">🔗 常用搭配：</span>` + tip.collocations.map(c =>
+            `<button type="button" class="btn-speak-colloc px-2 py-1 rounded-lg bg-white border border-indigo-200 hover:bg-indigo-100 text-[11px] font-semibold text-slate-800 transition" data-en="${c.en.replace(/"/g, "&quot;")}">🔊 ${c.en} <span class="text-slate-500 font-normal">(${c.zh})</span></button>`
+          ).join("");
+          collocsWrap.classList.remove("hidden");
+        } else {
+          collocsWrap.classList.add("hidden");
+        }
+      }
 
       // 3. Micro-scene
       const sceneWrap = document.getElementById("tip-scene-wrap");
@@ -2422,6 +2809,13 @@
         if (d && d.ok) {
           if (mode === "icebreaker" && d.icebreaker) {
             state.icebreakers[post.id] = d.icebreaker;
+            if (d.coreVerb && d.coreVerb.word) state.coreVerbs[post.id] = d.coreVerb;
+            if (Array.isArray(d.preread) && d.preread.length > 0 && (!post.preread || post.preread.length === 0)) {
+              post.preread = d.preread;
+            }
+            if (Array.isArray(d.stances) && d.stances.length >= 2) {
+              state.postStances[post.id] = d.stances;
+            }
           } else if (mode === "full" && Array.isArray(d.paragraphs) && d.paragraphs.length > 0) {
             state.chinglishFull[post.id] = d.paragraphs;
           }
@@ -2446,7 +2840,7 @@
         const res = await fetchWithTimeout(`${state.workerUrl}/theater`, {
           method: "POST",
           headers: { "Content-Type": "application/json" },
-          body: JSON.stringify({ words: picked.map(w => ({ word: w.word, meaning: w.meaning })) })
+          body: JSON.stringify({ words: picked.map(w => ({ word: w.word, meaning: w.meaning })), recentPhrases: (state.recentLearnedPhrases || []).slice(0, 2) })
         }, 9000);
         const d = await res.json();
         if (d && d.ok && Array.isArray(d.paragraphs) && d.paragraphs.length > 0) {
@@ -2470,12 +2864,71 @@
       }
     }
 
-    function advancePost() {
+    function showRoundSummaryModal() {
+      const modal = document.getElementById("modal-round-summary");
+      if (!modal) return;
+      const rp = state.roundPosts || [];
+      const totalWords = rp.reduce((acc, item) => acc + (item.wordCount || 0), 0);
+      const titleEl = document.getElementById("round-summary-title");
+      const verbsEl = document.getElementById("round-summary-verbs");
+      if (titleEl) titleEl.textContent = `剛剛順順讀完 ${totalWords} 個英文字！`;
+      const subEl = document.getElementById("round-summary-sub");
+      if (subEl) {
+        subEl.textContent = state.tasteProfile.clapbackWins > 0
+          ? `🐱 Mochi：你已經在留言區嗆贏 ${state.tasteProfile.clapbackWins} 次老外了，嘴砲英文快滿等！眼睛累了可以閉眼聽 2 分鐘複習～`
+          : "🐱 Mochi：這輪滑得很順！眼睛累了就休息，或按下方用中文電台閉眼複習剛剛的故事～";
+      }
+      if (verbsEl) {
+        const verbs = rp.map(item => state.coreVerbs[item.id]).filter(Boolean);
+        verbsEl.innerHTML = verbs.length > 0
+          ? verbs.map(v => `
+              <div class="flex items-center justify-between gap-2 px-3 py-2 rounded-xl bg-amber-50/70 border border-amber-200/80 text-xs">
+                <div><b class="text-orange-800">${v.word}</b> <span class="text-slate-600">${v.zh || ""}</span></div>
+                ${v.collocation ? `<button type="button" class="btn-speak-colloc px-2 py-0.5 rounded bg-white border border-slate-200 text-indigo-700 font-semibold" data-en="${v.collocation.replace(/"/g, "&quot;")}">🔊 ${v.collocation}</button>` : ""}
+              </div>`).join("")
+          : `<p class="text-xs text-slate-500">這一輪很順暢！累了可以先休息，或按下方用聽的複習。</p>`;
+      }
+      modal.classList.remove("hidden");
+    }
+
+    function advancePost(skipRoundModal = false) {
       stopFm(true);
+      stopBilingualRadio();
       state.fmWasPlayingBeforeLookup = false;
       const upCard = document.getElementById("reply-upgrade-card");
       if (upCard) upCard.classList.add("hidden");
+
+      const prevPost = getFilteredPosts()[state.currentIdx];
+      if (prevPost && !prevPost.isDigest) {
+        if (!state.seenPostIds.includes(prevPost.id)) {
+          state.seenPostIds.push(prevPost.id);
+          if (state.seenPostIds.length > 120) state.seenPostIds = state.seenPostIds.slice(-120);
+          try { localStorage.setItem("readit_seen_ids_v1", JSON.stringify(state.seenPostIds)); } catch (e) {}
+        }
+        const taps = state.postTapCounts[prevPost.id] || 0;
+        state.recentTapHistory.push(taps);
+        if (state.recentTapHistory.length > 3) state.recentTapHistory = state.recentTapHistory.slice(-3);
+        try { localStorage.setItem("readit_tap_hist_v1", JSON.stringify(state.recentTapHistory)); } catch (e) {}
+
+        const wc = [prevPost.title, ...(prevPost.paragraphs || []).map(p => p.en)].join(" ").split(/\s+/).filter(Boolean).length;
+        if (!state.roundPosts.some(r => r.id === prevPost.id)) {
+          state.roundPosts.push({
+            id: prevPost.id,
+            title: prevPost.title,
+            icebreaker: state.icebreakers[prevPost.id] || "",
+            coreVerb: state.coreVerbs[prevPost.id] || null,
+            wordCount: wc
+          });
+        }
+      }
+
       processCurrentPostCompletion();
+
+      if (!skipRoundModal && state.roundPosts.length >= 5) {
+        showRoundSummaryModal();
+        return;
+      }
+
       state.postsSinceTheater += 1;
       if (state.postsSinceTheater >= 3 && state.theaterNext) {
         const injected = state.theaterNext;
@@ -2488,7 +2941,14 @@
         showToast("🎭 Mochi 用你的單字寫了一篇小劇場！");
       } else {
         const list = getFilteredPosts();
-        state.currentIdx = (state.currentIdx + 1) % list.length;
+        const avgTaps = state.recentTapHistory.length > 0
+          ? state.recentTapHistory.reduce((a, b) => a + b, 0) / state.recentTapHistory.length
+          : 0;
+        // 優先找還沒看過的貼文；若近期偏累 (avgTaps >= 2.5)，優先挑 chill 輕鬆篇
+        let nextIdx = list.findIndex((p, idx) => idx !== state.currentIdx && !state.seenPostIds.includes(p.id) && (avgTaps < 2.5 || p.chill));
+        if (nextIdx === -1) nextIdx = list.findIndex((p, idx) => idx !== state.currentIdx && !state.seenPostIds.includes(p.id));
+        if (nextIdx === -1) nextIdx = (state.currentIdx + 1) % list.length;
+        state.currentIdx = nextIdx;
         if (state.postsSinceTheater >= 1) prefetchTheaterPost();
       }
       state.selectedWord = null;
@@ -2753,6 +3213,19 @@
       const wordEl = e.target.closest(".word-token");
       if (wordEl) {
         triggerWordTapFeedback(wordEl);
+        const curPost = getFilteredPosts()[state.currentIdx];
+        if (curPost) {
+          state.postTapCounts[curPost.id] = (state.postTapCounts[curPost.id] || 0) + 1;
+          if (state.postTapCounts[curPost.id] === 3) {
+            const p0 = (curPost.paragraphs || [])[0];
+            if (p0) {
+              const k0 = `${curPost.id}-original-p-0`;
+              state.paraReveal[k0] = Math.max(1, state.paraReveal[k0] || 0);
+              fetchOnionHint(k0, p0.en, true);
+              showToast("🪜 這篇生字較多，已自動幫你搭好字上方中文梯子！");
+            }
+          }
+        }
         lookupWord(wordEl.dataset.word, wordEl.dataset.display, wordEl.dataset.sentence, wordEl.dataset.next || "");
         return;
       }
@@ -2813,9 +3286,107 @@
         return;
       }
 
+      const upCmtBtn = e.target.closest(".btn-upvote-cmt");
+      if (upCmtBtn) {
+        const uid = upCmtBtn.dataset.uid;
+        if (!uid) return;
+        const wasUp = Boolean(state.upvotedComments[uid]);
+        if (wasUp) {
+          delete state.upvotedComments[uid];
+        } else {
+          state.upvotedComments[uid] = true;
+          playSfx("pop");
+        }
+        try { localStorage.setItem(UPVOTED_CMT_KEY, JSON.stringify(state.upvotedComments)); } catch (err) {}
+        renderPost();
+        return;
+      }
+
+      const collocBtn = e.target.closest(".btn-speak-colloc");
+      if (collocBtn) {
+        speakText(collocBtn.dataset.en, Math.min(state.fmRate, 0.95));
+        return;
+      }
+
       const chipEl = e.target.closest(".preread-chip");
       if (chipEl) {
         lookupWord(chipEl.dataset.word, chipEl.dataset.word, "");
+        return;
+      }
+
+      const jumpBtn = e.target.closest(".btn-jump-digest");
+      if (jumpBtn) {
+        const targetId = jumpBtn.dataset.targetId;
+        const list = getFilteredPosts();
+        const idx = list.findIndex(x => x.id === targetId);
+        if (idx !== -1) {
+          state.currentIdx = idx;
+          playSfx("tap");
+          renderPost();
+          window.scrollTo({ top: 0, behavior: "smooth" });
+        }
+        return;
+      }
+
+      const stanceBtn = e.target.closest(".btn-pick-stance");
+      if (stanceBtn) {
+        const post = getFilteredPosts()[state.currentIdx];
+        if (!post || state.pickedStances[post.id]) return;
+        const idx = Number(stanceBtn.dataset.idx || 0);
+        const en = stanceBtn.dataset.en || "";
+        const zh = stanceBtn.dataset.zh || "";
+        const pct = 58 + Math.floor(Math.random() * 26);
+        state.pickedStances[post.id] = { idx, pct, en };
+        state.tasteProfile.stanceCount = (state.tasteProfile.stanceCount || 0) + 1;
+        saveTasteProfile();
+        if (!state.userReplies[post.id]) state.userReplies[post.id] = [];
+        state.userReplies[post.id].unshift({
+          author: `u/你 · ⬆️ ${12 + Math.floor(Math.random() * 28)}`,
+          en,
+          idioms: [],
+          zh,
+          isMine: true
+        });
+        if (!state.recentLearnedPhrases.includes(en)) {
+          state.recentLearnedPhrases.unshift(en);
+          state.recentLearnedPhrases = state.recentLearnedPhrases.slice(0, 5);
+          try { localStorage.setItem("readit_learned_phrases_v1", JSON.stringify(state.recentLearnedPhrases)); } catch (e) {}
+        }
+        playSfx("correct");
+        speakText(en, 0.92);
+        showToast(`🔥 站隊成功！${pct}% 鄉民挺你，老外正在打字回嘴…`);
+        triggerNpcRepliesForPost(post, en);
+        return;
+      }
+
+      const cbBtn = e.target.closest(".btn-fire-comeback");
+      if (cbBtn) {
+        const post = getFilteredPosts()[state.currentIdx];
+        if (!post) return;
+        const en = cbBtn.dataset.en || "";
+        const zh = cbBtn.dataset.zh || "";
+        if (!state.userReplies[post.id]) state.userReplies[post.id] = [];
+        state.userReplies[post.id].push({
+          author: `u/你（反擊） · ⬆️ ${35 + Math.floor(Math.random() * 55)}`,
+          en,
+          idioms: [],
+          zh,
+          vibe: "⚡ 神反擊",
+          isMine: true
+        });
+        state.postComebacks[post.id] = [];
+        state.tasteProfile.clapbackWins = (state.tasteProfile.clapbackWins || 0) + 1;
+        saveTasteProfile();
+        if (!state.recentLearnedPhrases.includes(en)) {
+          state.recentLearnedPhrases.unshift(en);
+          state.recentLearnedPhrases = state.recentLearnedPhrases.slice(0, 5);
+          try { localStorage.setItem("readit_learned_phrases_v1", JSON.stringify(state.recentLearnedPhrases)); } catch (e) {}
+        }
+        playSfx("correct");
+        speakText(en, 0.92);
+        feedPet(2, `⚡ 帥氣反擊！你已經嗆贏 ${state.tasteProfile.clapbackWins} 次老外了！`);
+        showToast(`⚡ 完美回擊！已嗆贏 ${state.tasteProfile.clapbackWins} 次老外`);
+        renderPost();
         return;
       }
 
@@ -2824,16 +3395,30 @@
         const k = revBtn.dataset.key;
         const isPara = k.includes("-p-");
         const cur = state.paraReveal[k] || 0;
-        let next = (cur + 1) % 3;
-        if (!isPara && revBtn.dataset.hasIdioms !== "1") {
-          next = cur >= 2 ? 0 : 2;
-        }
-        state.paraReveal[k] = next;
-        renderPost();
-        if (next === 1 && isPara) {
-          fetchOnionHint(k, revBtn.dataset.en);
-        } else if (next === 2) {
-          translateParagraph(k, revBtn.dataset.en);
+        if (isPara) {
+          const oh = state.onionHints[k];
+          const hasEasy = Boolean(oh && oh.easyEn);
+          let next = 0;
+          if (cur === 0) next = 1;
+          else if (cur === 1) next = hasEasy ? 2 : 3;
+          else if (cur === 2) next = 3;
+          else next = 0;
+          state.paraReveal[k] = next;
+          renderPost();
+          if (next === 1) {
+            fetchOnionHint(k, revBtn.dataset.en, false, "paragraph");
+          } else if (next === 3) {
+            translateParagraph(k, revBtn.dataset.en);
+          }
+        } else {
+          const next = (cur + 1) % 3;
+          state.paraReveal[k] = next;
+          renderPost();
+          if (next === 1) {
+            fetchOnionHint(k, revBtn.dataset.en, false, "comment");
+          } else if (next === 2) {
+            translateParagraph(k, revBtn.dataset.en);
+          }
         }
         return;
       }
@@ -3284,6 +3869,11 @@
               enReply = d.en;
               if (d.tip) tip = d.tip;
               if (d.calque) calque = d.calque;
+              if (d.en && !state.recentLearnedPhrases.includes(d.en)) {
+                state.recentLearnedPhrases.unshift(d.en);
+                state.recentLearnedPhrases = state.recentLearnedPhrases.slice(0, 5);
+                try { localStorage.setItem("readit_learned_phrases_v1", JSON.stringify(state.recentLearnedPhrases)); } catch (e) {}
+              }
             }
           }
         }
@@ -3361,6 +3951,9 @@
             }));
             // Insert NPC replies right after the user's newest dark card
             state.userReplies[post.id].splice(1, 0, ...npcCards);
+            if (Array.isArray(d.comebacks) && d.comebacks.length > 0) {
+              state.postComebacks[post.id] = d.comebacks;
+            }
             playSfx("tap");
             feedPet(1, `🔥 有 ${npcCards.length} 位鄉民跳出來回你了！`);
             showToast(`🔥 u/${d.replies[0].author} 回覆了你的留言！`);
@@ -3412,6 +4005,7 @@
           entry.memTip = {
             blocks: data.blocks || [],
             note: data.note,
+            collocations: data.collocations || [],
             scene: data.scene || "",
             sceneZh: data.sceneZh || "",
             quiz: data.quiz || null
@@ -3630,7 +4224,12 @@
       const heartIcon = document.getElementById("like-heart-icon");
       if (idx === -1) {
         state.likedIds.push(post.id);
-        showToast("❤️ 已按讚！超有共鳴");
+        if (!post.isDigest && post.title && !state.tasteProfile.likedTitles.includes(post.title)) {
+          state.tasteProfile.likedTitles.unshift(post.title.slice(0, 60));
+          state.tasteProfile.likedTitles = state.tasteProfile.likedTitles.slice(0, 6);
+          saveTasteProfile();
+        }
+        showToast("❤️ 已按讚！Mochi 記下你的口味囉");
       } else {
         state.likedIds.splice(idx, 1);
       }
@@ -3737,7 +4336,96 @@
       showToast("已載入自訂文章，點單字即可查閱！");
     });
 
-    // 3-Theme Atmosphere Toggle (Light -> Cafe -> Midnight Radio)
+    // 雙語聊天體「🎧 閉眼聽 2 分鐘」電台引擎（全中文故事串場 + 慢速核心動詞帶唸）
+    let radioToken = 0;
+    function stopBilingualRadio() {
+      radioToken += 1;
+      state.radioPlaying = false;
+      try { if (window.speechSynthesis) window.speechSynthesis.cancel(); } catch (e) {}
+      const lbl = document.getElementById("radio-btn-label");
+      if (lbl) lbl.textContent = "閉眼聽 2 分鐘（用中文聊剛看過的故事＋核心動詞）";
+    }
+    function speakStep(text, lang, rate) {
+      return new Promise((resolve) => {
+        if (!window.speechSynthesis || !text) return resolve();
+        const u = new SpeechSynthesisUtterance(text);
+        u.lang = lang;
+        u.rate = rate;
+        u.onend = () => resolve();
+        u.onerror = () => resolve();
+        try { window.speechSynthesis.speak(u); } catch (e) { resolve(); }
+      });
+    }
+    async function startBilingualRadio() {
+      if (state.radioPlaying) {
+        stopBilingualRadio();
+        showToast("⏹️ 已停止閉眼電台");
+        return;
+      }
+      stopFm(true);
+      const myToken = ++radioToken;
+      state.radioPlaying = true;
+      const lbl = document.getElementById("radio-btn-label");
+      if (lbl) lbl.textContent = "⏹️ 正在播放中（點我停止）";
+
+      const cur = getFilteredPosts()[state.currentIdx];
+      const pool = (state.roundPosts && state.roundPosts.length > 0)
+        ? state.roundPosts.slice(-3)
+        : (cur ? [{ id: cur.id, title: cur.title, icebreaker: state.icebreakers[cur.id] || "", coreVerb: state.coreVerbs[cur.id] || null }] : []);
+
+      await speakStep(`來，眼睛閉起來休息兩分鐘，我用中文幫你複習剛剛看過的 ${pool.length} 篇故事！`, "zh-TW", 1.05);
+      for (let i = 0; i < pool.length; i++) {
+        if (!state.radioPlaying || myToken !== radioToken) return;
+        const item = pool[i];
+        const ice = item.icebreaker || state.icebreakers[item.id] || "";
+        const cv = item.coreVerb || state.coreVerbs[item.id];
+        await speakStep(`第 ${i + 1} 篇。`, "zh-TW", 1.05);
+        if (!state.radioPlaying || myToken !== radioToken) return;
+        if (ice) {
+          await speakStep(ice, "zh-TW", 1.0);
+        } else if (item.title) {
+          await speakStep(item.title, "en-US", 0.85);
+        }
+        if (!state.radioPlaying || myToken !== radioToken) return;
+        if (cv && cv.word) {
+          await speakStep("這篇必學動詞是", "zh-TW", 1.05);
+          await speakStep(cv.word, "en-US", 0.85);
+          if (cv.zh) await speakStep(cv.zh, "zh-TW", 1.05);
+          if (cv.collocation) {
+            await speakStep("常見用法是", "zh-TW", 1.05);
+            await speakStep(cv.collocation, "en-US", 0.85);
+          }
+        }
+        await new Promise(r => setTimeout(r, 700));
+      }
+      if (!state.radioPlaying || myToken !== radioToken) return;
+      await speakStep("這兩分鐘複習完囉，今天英文進步很多，可以安心休息了！", "zh-TW", 1.05);
+      stopBilingualRadio();
+    }
+
+    document.getElementById("btn-bilingual-radio")?.addEventListener("click", startBilingualRadio);
+    document.getElementById("btn-round-radio")?.addEventListener("click", () => {
+      document.getElementById("modal-round-summary")?.classList.add("hidden");
+      startBilingualRadio();
+    });
+    document.getElementById("btn-round-continue")?.addEventListener("click", () => {
+      document.getElementById("modal-round-summary")?.classList.add("hidden");
+      state.roundPosts = [];
+      advancePost(true);
+    });
+    document.getElementById("btn-close-round-modal")?.addEventListener("click", () => {
+      document.getElementById("modal-round-summary")?.classList.add("hidden");
+      state.roundPosts = [];
+    });
+
+    document.getElementById("btn-font-comfort")?.addEventListener("click", () => {
+      state.fontComfort = !state.fontComfort;
+      try { localStorage.setItem("readit_font_comfort_v1", state.fontComfort ? "1" : "0"); } catch (e) {}
+      applyFontComfort();
+      showToast(state.fontComfort ? "Aa 已切換舒適放大字級" : "Aa 已恢復標準字級");
+    });
+
+    // 3-Theme Atmosphere Toggle (Light -> Warm Paper -> Soft Dark)
     document.getElementById("btn-dark-mode").addEventListener("click", () => {
       const order = ["light", "cafe", "dark"];
       state.theme = order[(order.indexOf(state.theme) + 1) % order.length];
@@ -3745,7 +4433,7 @@
       try { localStorage.setItem(DARK_KEY, state.darkMode ? "1" : "0"); } catch (e) {}
       saveMetaV3();
       applyDarkMode();
-      const labels = { light: "☀️ 日間清爽模式", cafe: "☕ 深夜咖啡館模式", dark: "📻 午夜電台模式" };
+      const labels = { light: "☀️ 日間清爽模式", cafe: "📜 暖米黃紙張護眼", dark: "🌙 柔和深夜模式" };
       showToast(`已切換：${labels[state.theme]}`);
     });
 
@@ -3782,5 +4470,30 @@
     renderPost();
     fetchLiveFeed();
   </script>
+
+  <!-- 5-Post Round Summary Modal (Gentle Stopping Point) -->
+  <div id="modal-round-summary" class="hidden fixed inset-0 z-50 bg-slate-900/50 backdrop-blur-xs flex items-center justify-center p-4">
+    <div class="bg-white rounded-3xl border border-slate-200 shadow-2xl max-w-md w-full p-6 space-y-4">
+      <div class="flex items-center justify-between">
+        <span class="text-xs font-bold px-2.5 py-1 rounded-full bg-emerald-50 text-emerald-700 border border-emerald-200">☕ 本輪 5 篇完成！</span>
+        <button id="btn-close-round-modal" type="button" class="text-slate-400 hover:text-slate-700 text-lg leading-none">✕</button>
+      </div>
+      <div class="space-y-1">
+        <h3 class="text-lg font-extrabold text-slate-900" id="round-summary-title">剛剛順順讀完 0 個英文字！</h3>
+        <p class="text-xs text-slate-600" id="round-summary-sub">眼睛累了就休息，或花 2 分鐘閉眼聽剛剛的故事複習～</p>
+      </div>
+      <div id="round-summary-verbs" class="space-y-1.5 max-h-44 overflow-y-auto"></div>
+      <div class="flex flex-col gap-2 pt-1">
+        <button id="btn-round-radio" type="button"
+          class="w-full py-2.5 px-4 rounded-2xl bg-amber-100 hover:bg-amber-200 text-amber-950 font-bold text-sm flex items-center justify-center gap-1.5 transition">
+          🎧 閉眼聽 2 分鐘（複習本輪故事與動詞）
+        </button>
+        <button id="btn-round-continue" type="button"
+          class="w-full py-2.5 px-4 rounded-2xl bg-indigo-600 hover:bg-indigo-700 text-white font-bold text-sm transition">
+          精神還不錯，再來 5 篇 →
+        </button>
+      </div>
+    </div>
+  </div>
 </body>
 </html>
