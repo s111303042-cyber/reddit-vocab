@@ -1793,9 +1793,30 @@
       return out;
     }
 
+    function splitBreathChunksSafe(text, aiChunks) {
+      const clean = String(text || "").trim();
+      if (Array.isArray(aiChunks) && aiChunks.length >= 2) {
+        const filtered = aiChunks.map(c => String(c || "").trim()).filter(Boolean);
+        const joinedLen = filtered.join(" ").length;
+        const hasOverlap = filtered.some((c, i) => filtered.some((o, j) => i !== j && c.length >= 12 && o.toLowerCase().includes(c.toLowerCase())));
+        if (filtered.length >= 2 && !hasOverlap && joinedLen <= clean.length * 1.18 && joinedLen >= clean.length * 0.65) {
+          return filtered;
+        }
+      }
+      // Deterministic zero-duplication breath splitter (sentences or long comma clauses)
+      const sents = (clean.match(/[^.!?]+(?:[.!?]+["'\])]*)?/g) || [clean]).map(s => s.trim()).filter(Boolean);
+      if (sents.length >= 2) return sents;
+      if (clean.length > 75) {
+        const parts = clean.split(/(?<=,|;|:)\s+/).map(s => s.trim()).filter(Boolean);
+        if (parts.length >= 2) return parts;
+      }
+      return [clean];
+    }
+
     function renderParagraphWithSkeleton(text, oh) {
-      if (oh && Array.isArray(oh.chunks) && oh.chunks.length >= 2) {
-        return oh.chunks.map(chunk => `<span class="breath-line">${renderLineWithSkeletonAndGlosses(chunk, oh)}</span>`).join("");
+      const lines = splitBreathChunksSafe(text, oh && oh.chunks);
+      if (lines.length >= 2) {
+        return lines.map(chunk => `<span class="breath-line">${renderLineWithSkeletonAndGlosses(chunk, oh)}</span>`).join("");
       }
       return renderLineWithSkeletonAndGlosses(text, oh);
     }
