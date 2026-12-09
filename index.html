@@ -133,7 +133,7 @@
     /* Dark mode overrides for comfortable midnight scrolling */
     html.dark body { background-color: #0f172a; color: #e2e8f0; }
     html.dark header, html.dark #post-card, html.dark #quiz-card,
-    html.dark #lookup-sheet > div, html.dark #modal-vocab > div,
+    html.dark #lookup-sheet-card, html.dark #modal-vocab > div,
     html.dark #modal-paste > div { background-color: #1e293b !important; border-color: #334155 !important; color: #e2e8f0 !important; }
     html.dark .bg-white { background-color: #1e293b !important; }
     html.dark .bg-slate-50, html.dark .bg-slate-50\/80, html.dark .bg-slate-50\/70, html.dark .bg-slate-50\/50 { background-color: #0f172a !important; }
@@ -149,7 +149,7 @@
     /* Cafe warm paper theme */
     html.cafe body { background-color: #f6efe2; color: #3d2f24; }
     html.cafe header, html.cafe #post-card, html.cafe #quiz-card, html.cafe #fm-pet-bar,
-    html.cafe #lookup-sheet > div, html.cafe #modal-vocab > div,
+    html.cafe #lookup-sheet-card, html.cafe #modal-vocab > div,
     html.cafe #modal-paste > div { background-color: #fcf7ed !important; border-color: #e4d5bc !important; color: #3d2f24 !important; }
     html.cafe .bg-white { background-color: #fcf7ed !important; }
     html.cafe .bg-slate-50, html.cafe .bg-slate-50\/80, html.cafe .bg-slate-50\/70, html.cafe .bg-slate-50\/50 { background-color: #f4ead8 !important; }
@@ -459,6 +459,135 @@
       z-index: 90;
       animation: confettiDrop 0.85s cubic-bezier(0.16, 1, 0.3, 1) forwards;
     }
+  
+    /* === v21 Tactile & Grounded Redesign === */
+    body {
+      background: #edf0f5 !important;
+      background-image: none !important;
+      color: #1e293b;
+    }
+    html.dark body {
+      background: #0b1120 !important;
+      background-image: none !important;
+    }
+    html.cafe body {
+      background: #efe5d1 !important;
+      background-image: none !important;
+    }
+    #post-card {
+      border: 2px solid #d5dde8 !important;
+      box-shadow: 0 4px 12px rgba(15, 23, 42, 0.06), 0 1px 2px rgba(15, 23, 42, 0.04) !important;
+      will-change: transform, opacity;
+      touch-action: pan-y;
+    }
+    html.dark #post-card {
+      border-color: #334155 !important;
+      box-shadow: 0 6px 16px rgba(0, 0, 0, 0.35) !important;
+    }
+    html.cafe #post-card {
+      border-color: #d6c3a3 !important;
+      box-shadow: 0 4px 12px rgba(92, 64, 34, 0.08) !important;
+    }
+    .fm-studio-card {
+      background: #ffffff !important;
+      border: 1.5px solid #d5dde8 !important;
+      box-shadow: 0 2px 6px rgba(15, 23, 42, 0.04) !important;
+    }
+    html.dark .fm-studio-card {
+      background: #1e293b !important;
+      border-color: #334155 !important;
+    }
+    html.cafe .fm-studio-card {
+      background: #fcf7ed !important;
+      border-color: #d6c3a3 !important;
+    }
+    .btn-tactile {
+      box-shadow: 0 3px 0 rgba(49, 46, 129, 0.34);
+      transition: transform 0.08s ease, box-shadow 0.08s ease, background-color 0.15s ease;
+    }
+    .btn-tactile:active:not(:disabled) {
+      transform: translateY(2px) scale(0.99);
+      box-shadow: 0 1px 0 rgba(49, 46, 129, 0.34);
+    }
+    /* Crisp book-like English typography (no artificial double word gaps) */
+    .word-token {
+      padding: 0px 0.5px !important;
+      border-radius: 3px;
+    }
+    .word-lv1, .word-lv2, .word-active, .word-speaking {
+      padding: 0.5px 3px !important;
+    }
+    .para-text-main {
+      line-height: 1.62 !important;
+      letter-spacing: -0.005em;
+    }
+    body.font-comfort .para-text-main {
+      font-size: 18px !important;
+      line-height: 1.76 !important;
+    }
+    /* Docked bottom thumb bar */
+    #docked-nav-bar {
+      background: rgba(255, 255, 255, 0.94);
+      backdrop-filter: blur(12px);
+      -webkit-backdrop-filter: blur(12px);
+      border-top: 2px solid #d5dde8;
+      box-shadow: 0 -4px 16px rgba(15, 23, 42, 0.06);
+    }
+    html.dark #docked-nav-bar {
+      background: rgba(15, 23, 42, 0.94);
+      border-top-color: #334155;
+      box-shadow: 0 -4px 16px rgba(0, 0, 0, 0.35);
+    }
+    html.cafe #docked-nav-bar {
+      background: rgba(252, 247, 237, 0.95);
+      border-top-color: #d6c3a3;
+      box-shadow: 0 -4px 14px rgba(92, 64, 34, 0.08);
+    }
+    /* Swipe direction pill indicator */
+    #swipe-edge-badge {
+      position: fixed;
+      top: 44%;
+      z-index: 45;
+      pointer-events: none;
+      opacity: 0;
+      transform: scale(0.9);
+      transition: opacity 0.12s ease, transform 0.12s ease;
+    }
+    #swipe-edge-badge.show {
+      opacity: 1;
+      transform: scale(1);
+    }
+    /* Lookup sheet backdrop & solid elevation */
+    #lookup-sheet-backdrop {
+      background: rgba(15, 23, 42, 0.38);
+      backdrop-filter: blur(2px);
+      -webkit-backdrop-filter: blur(2px);
+      animation: fadeInBackdrop 0.18s ease forwards;
+    }
+    @keyframes fadeInBackdrop {
+      from { opacity: 0; }
+      to { opacity: 1; }
+    }
+    @keyframes swipeInFromRight {
+      from { opacity: 0; transform: translateX(36px); }
+      to { opacity: 1; transform: translateX(0); }
+    }
+    @keyframes swipeInFromLeft {
+      from { opacity: 0; transform: translateX(-36px); }
+      to { opacity: 1; transform: translateX(0); }
+    }
+    .animate-swipe-in-right {
+      animation: swipeInFromRight 0.22s cubic-bezier(0.22, 1, 0.36, 1);
+    }
+    .animate-swipe-in-left {
+      animation: swipeInFromLeft 0.22s cubic-bezier(0.22, 1, 0.36, 1);
+    }
+    html.dark #lookup-sheet-backdrop { background: rgba(2, 6, 23, 0.62) !important; }
+    html.cafe #lookup-sheet-backdrop { background: rgba(46, 34, 24, 0.36) !important; }
+    html.dark #docked-nav-bar #btn-prev-post,
+    html.dark #docked-nav-bar #btn-like-post { background-color: #1e293b !important; border-color: #475569 !important; color: #e2e8f0 !important; }
+    html.cafe #docked-nav-bar #btn-prev-post,
+    html.cafe #docked-nav-bar #btn-like-post { background-color: #fcf7ed !important; border-color: #d6c3a3 !important; color: #3d2f24 !important; }
   </style>
   <meta name="mobile-web-app-capable" content="yes" />
   <meta name="apple-mobile-web-app-capable" content="yes" />
@@ -502,7 +631,7 @@
   </header>
 
   <!-- Main Content -->
-  <main class="max-w-2xl mx-auto px-4 pt-3 space-y-3.5">
+  <main class="max-w-2xl mx-auto px-3.5 pt-2.5 pb-24 space-y-2.5">
 
     <!-- Ultra-clean Social Feed Bar (Zero KPI / Zero Homework Pressure) -->
     <div class="flex items-center justify-between text-xs text-slate-500 px-1 gap-2">
@@ -516,37 +645,37 @@
       </div>
     </div>
 
-    <!-- Readit FM Mini Radio + Mochi Companion Bar -->
-    <section id="fm-pet-bar" class="fm-studio-card rounded-2xl border border-indigo-200/80 px-3.5 py-2.5 space-y-2">
-      <div class="flex items-center justify-between gap-2 flex-wrap">
-        <button id="btn-pet-poke" type="button" class="flex items-center gap-2.5 text-left min-w-0 flex-1 group">
-          <span id="pet-avatar-wrap" class="relative inline-flex items-center justify-center w-10 h-10 rounded-2xl bg-gradient-to-br from-amber-100 to-orange-100 border border-amber-200 text-2xl shrink-0 transition group-hover:scale-105 shadow-xs">
+    <!-- Readit FM Mini Radio + Mochi Companion Bar (Compact) -->
+    <section id="fm-pet-bar" class="fm-studio-card rounded-2xl px-3 py-2 space-y-1.5">
+      <div class="flex items-center justify-between gap-2">
+        <button id="btn-pet-poke" type="button" class="flex items-center gap-2 text-left min-w-0 flex-1 group">
+          <span id="pet-avatar-wrap" class="relative inline-flex items-center justify-center w-8 h-8 rounded-xl bg-amber-100 border border-amber-300/80 text-lg shrink-0 transition group-hover:scale-105">
             <span id="pet-emoji">🐱</span>
-            <span id="pet-acc" class="absolute -top-1.5 -right-1.5 text-xs leading-none"></span>
+            <span id="pet-acc" class="absolute -top-1.5 -right-1.5 text-[10px] leading-none"></span>
           </span>
           <div class="min-w-0">
-            <div class="flex items-center gap-1.5 flex-wrap">
-              <span class="text-[11px] font-extrabold text-indigo-700">Mochi FM</span>
+            <div class="flex items-center gap-1.5">
+              <span class="text-[11px] font-extrabold text-indigo-700">Mochi</span>
               <span id="fm-on-air" class="hidden inline-flex items-center gap-1 text-[9px] font-extrabold px-1.5 py-0.5 rounded-full bg-rose-500 text-white tracking-wider"><span class="w-1.5 h-1.5 rounded-full bg-white on-air-dot"></span>ON AIR</span>
-              <span id="pet-snacks-badge" class="text-[10px] px-1.5 py-0.5 rounded-full bg-amber-100/90 text-amber-800 border border-amber-200 font-bold">🍪 0</span>
+              <span id="pet-snacks-badge" class="text-[10px] px-1.5 py-0.2 rounded-full bg-amber-100 text-amber-800 border border-amber-300/70 font-bold">🍪 0</span>
             </div>
-            <p id="pet-bubble" class="text-[11px] text-slate-600 truncate">點我打招呼，或按右邊開 Readit FM 伴讀～</p>
+            <p id="pet-bubble" class="text-[11px] text-slate-600 truncate">點我打招呼，或左右滑卡片換篇～</p>
           </div>
         </button>
         <div class="flex items-center gap-1 shrink-0">
-          <span id="fm-eq" class="eq-bars mr-1" aria-hidden="true">
+          <span id="fm-eq" class="eq-bars mr-0.5" aria-hidden="true">
             <span class="eq-bar"></span><span class="eq-bar"></span><span class="eq-bar"></span>
           </span>
-          <button id="btn-fm-prev" type="button" title="上一段" class="w-7 h-7 rounded-xl bg-white/90 border border-slate-200 hover:bg-indigo-50 text-slate-700 text-xs flex items-center justify-center transition">⏮</button>
-          <button id="btn-fm-toggle" type="button" title="播放 / 暫停電台" class="btn-tactile px-3 h-7 rounded-xl bg-gradient-to-r from-indigo-600 to-violet-600 hover:from-indigo-700 hover:to-violet-700 text-white text-xs font-bold flex items-center gap-1">▶ 伴讀</button>
-          <button id="btn-fm-next" type="button" title="下一段" class="w-7 h-7 rounded-xl bg-white/90 border border-slate-200 hover:bg-indigo-50 text-slate-700 text-xs flex items-center justify-center transition">⏭</button>
-          <button id="btn-fm-speed" type="button" title="切換語速" class="px-2 h-7 rounded-xl bg-amber-50 border border-amber-200 hover:bg-amber-100 text-amber-800 text-[11px] font-extrabold transition">1.0x</button>
+          <button id="btn-fm-prev" type="button" title="上一段" class="w-7 h-7 rounded-lg bg-slate-50 border border-slate-300/80 hover:bg-indigo-50 text-slate-700 text-[11px] flex items-center justify-center transition">⏮</button>
+          <button id="btn-fm-toggle" type="button" title="播放 / 暫停電台" class="btn-tactile px-2.5 h-7 rounded-lg bg-indigo-600 hover:bg-indigo-700 text-white text-xs font-bold flex items-center gap-1">▶ 伴讀</button>
+          <button id="btn-fm-next" type="button" title="下一段" class="w-7 h-7 rounded-lg bg-slate-50 border border-slate-300/80 hover:bg-indigo-50 text-slate-700 text-[11px] flex items-center justify-center transition">⏭</button>
+          <button id="btn-fm-speed" type="button" title="切換語速" class="px-1.5 h-7 rounded-lg bg-amber-50 border border-amber-300/80 hover:bg-amber-100 text-amber-900 text-[11px] font-extrabold transition">1.0x</button>
         </div>
       </div>
-      <div class="flex items-center justify-between gap-2 pt-0.5">
+      <div class="flex items-center justify-between gap-2">
         <button id="btn-bilingual-radio" type="button"
-          class="w-full py-1.5 px-3 rounded-xl bg-amber-50/90 hover:bg-amber-100 border border-amber-200/90 text-amber-900 text-xs font-bold flex items-center justify-center gap-1.5 transition">
-          <span>🎧</span><span id="radio-btn-label">閉眼聽 2 分鐘（用中文聊剛看過的故事＋核心動詞）</span>
+          class="w-full py-1 px-2.5 rounded-lg bg-amber-50 hover:bg-amber-100 border border-amber-300/70 text-amber-900 text-[11px] font-bold flex items-center justify-center gap-1.5 transition">
+          <span>🎧</span><span id="radio-btn-label" class="truncate">閉眼聽 2 分鐘（用中文聊剛看過的故事＋核心動詞）</span>
         </button>
       </div>
       <!-- Listen & Catch Word Challenge Banner -->
@@ -704,31 +833,41 @@
         </div>
       </div>
 
-      <!-- Footer Action (Threads-style Heart + Navigation) -->
-      <div class="px-5 py-3.5 bg-white border-t border-slate-100 flex items-center justify-between gap-2">
-        <div class="flex items-center gap-2">
-          <button id="btn-prev-post" type="button"
-            class="px-3 py-2 rounded-xl text-sm font-medium border border-slate-200 text-slate-600 hover:bg-slate-50 transition">
-            ← 上一篇
-          </button>
-          <button id="btn-like-post" type="button"
-            class="px-3 py-2 rounded-xl text-sm font-medium border border-slate-200 text-slate-600 hover:bg-rose-50 hover:border-rose-200 transition flex items-center gap-1.5">
-            <span id="like-heart-icon" class="inline-block text-base leading-none">🤍</span>
-            <span id="like-heart-text" class="text-xs font-semibold">喜歡</span>
-          </button>
-        </div>
-        <button id="btn-next-post" type="button"
-          class="btn-tactile flex-1 sm:flex-none px-5 py-2 rounded-xl text-sm font-bold bg-gradient-to-r from-indigo-600 to-violet-600 text-white hover:from-indigo-700 hover:to-violet-700">
-          下一則 →
-        </button>
+      <!-- Subtle swipe cue at bottom of card -->
+      <div class="px-5 py-2.5 bg-slate-50/70 border-t border-slate-200/70 flex items-center justify-center text-[11px] font-medium text-slate-400 select-none">
+        <span>← 往右滑回上一篇 · 往左滑看下一則 →</span>
       </div>
     </article>
 
   </main>
 
-  <!-- Floating Word Lookup Bottom Sheet -->
-  <div id="lookup-sheet" class="hidden fixed inset-x-0 bottom-0 z-40 px-3 pb-3 pointer-events-none">
-    <div class="max-w-2xl mx-auto bg-white rounded-2xl border border-slate-200 shadow-2xl p-4 pointer-events-auto animate-slide-up">
+  <!-- Floating Swipe Direction Indicator -->
+  <div id="swipe-edge-badge" class="px-3.5 py-2 rounded-full bg-slate-900/90 text-white text-xs font-extrabold shadow-lg border border-white/15"></div>
+
+  <!-- Fixed Docked Bottom Thumb Bar -->
+  <nav id="docked-nav-bar" class="fixed inset-x-0 bottom-0 z-30 px-3 py-2 pb-[max(0.5rem,env(safe-area-inset-bottom))]">
+    <div class="max-w-2xl mx-auto flex items-center justify-between gap-2">
+      <button id="btn-prev-post" type="button"
+        class="px-3.5 py-2 rounded-xl text-xs font-bold border-2 border-slate-300/90 bg-white text-slate-700 hover:bg-slate-50 transition shrink-0">
+        ← 上篇
+      </button>
+      <button id="btn-like-post" type="button"
+        class="px-3.5 py-2 rounded-xl text-xs font-bold border-2 border-slate-300/90 bg-white text-slate-700 hover:bg-rose-50 hover:border-rose-300 transition flex items-center gap-1.5 shrink-0">
+        <span id="like-heart-icon" class="inline-block text-sm leading-none">🤍</span>
+        <span id="like-heart-text" class="text-xs font-bold">喜歡</span>
+      </button>
+      <button id="btn-next-post" type="button"
+        class="btn-tactile flex-1 px-4 py-2 rounded-xl text-xs font-extrabold bg-indigo-600 text-white hover:bg-indigo-700 flex items-center justify-center gap-1.5">
+        <span>下一則</span><span class="opacity-80">→</span>
+      </button>
+    </div>
+  </nav>
+
+  <!-- Floating Word Lookup Bottom Sheet (with dimmed backdrop + handle) -->
+  <div id="lookup-sheet" class="hidden fixed inset-0 z-50 flex items-end justify-center">
+    <div id="lookup-sheet-backdrop" class="absolute inset-0"></div>
+    <div id="lookup-sheet-card" class="relative z-10 w-full max-w-2xl mx-auto bg-white rounded-t-3xl sm:rounded-2xl sm:mb-3 border-t-2 sm:border-2 border-slate-300 shadow-2xl px-4 pt-2.5 pb-5 max-h-[82vh] overflow-y-auto animate-slide-up">
+      <div class="w-10 h-1.5 rounded-full bg-slate-300/90 mx-auto mb-3" aria-hidden="true"></div>
       <div class="flex items-start justify-between gap-3">
         <div>
           <div class="flex items-center gap-2 flex-wrap">
@@ -899,6 +1038,31 @@
 
   <!-- Toast Notification -->
   <div id="toast" class="hidden fixed top-16 left-1/2 -translate-x-1/2 z-50 bg-slate-900 text-white text-xs font-medium px-4 py-2 rounded-full shadow-lg"></div>
+
+  <!-- 5-Post Round Summary Modal (Gentle Stopping Point) -->
+  <div id="modal-round-summary" class="hidden fixed inset-0 z-50 bg-slate-900/50 backdrop-blur-xs flex items-center justify-center p-4">
+    <div class="soft-reveal bg-white rounded-3xl border border-slate-200 shadow-2xl max-w-md w-full p-6 space-y-4">
+      <div class="flex items-center justify-between">
+        <span class="text-xs font-bold px-2.5 py-1 rounded-full bg-emerald-50 text-emerald-700 border border-emerald-200">☕ 本輪 5 篇完成！</span>
+        <button id="btn-close-round-modal" type="button" class="text-slate-400 hover:text-slate-700 text-lg leading-none">✕</button>
+      </div>
+      <div class="space-y-1">
+        <h3 class="text-lg font-extrabold text-slate-900" id="round-summary-title">剛剛順順讀完 0 個英文字！</h3>
+        <p class="text-xs text-slate-600" id="round-summary-sub">眼睛累了就休息，或花 2 分鐘閉眼聽剛剛的故事複習～</p>
+      </div>
+      <div id="round-summary-verbs" class="space-y-1.5 max-h-44 overflow-y-auto"></div>
+      <div class="flex flex-col gap-2 pt-1">
+        <button id="btn-round-radio" type="button"
+          class="w-full py-2.5 px-4 rounded-2xl bg-amber-100 hover:bg-amber-200 text-amber-950 font-bold text-sm flex items-center justify-center gap-1.5 transition">
+          🎧 閉眼聽 2 分鐘（複習本輪故事與動詞）
+        </button>
+        <button id="btn-round-continue" type="button"
+          class="w-full py-2.5 px-4 rounded-2xl bg-indigo-600 hover:bg-indigo-700 text-white font-bold text-sm transition">
+          精神還不錯，再來 5 篇 →
+        </button>
+      </div>
+    </div>
+  </div>
 
   <script>
     const DEFAULT_WORKER_URL = "https://reddit-bilingual-api.s111303042.workers.dev";
@@ -4136,6 +4300,162 @@
       advancePost();
     });
 
+    // Tap dimmed backdrop outside lookup sheet to dismiss
+    const lookupBackdrop = document.getElementById("lookup-sheet-backdrop");
+    if (lookupBackdrop) {
+      lookupBackdrop.addEventListener("click", () => {
+        document.getElementById("btn-close-lookup").click();
+      });
+    }
+
+    // Flat Horizontal Canvas Swipe on #post-card (pure translation + distance opacity fade)
+    (function setupPostCardSwipe() {
+      const card = document.getElementById("post-card");
+      const badge = document.getElementById("swipe-edge-badge");
+      if (!card || !badge) return;
+
+      let startX = 0, startY = 0, startTime = 0;
+      let dx = 0, dy = 0;
+      let tracking = false;
+      let lockedAxis = null; // 'x' | 'y' | null
+
+      const isBlockedTarget = (el) => {
+        if (!el) return true;
+        if (el.closest("input, textarea, select, button, a, [contenteditable='true']")) return true;
+        const lookupOpen = !document.getElementById("lookup-sheet")?.classList.contains("hidden");
+        const vocabOpen = !document.getElementById("modal-vocab")?.classList.contains("hidden");
+        const pasteOpen = !document.getElementById("modal-paste")?.classList.contains("hidden");
+        const summaryOpen = !document.getElementById("modal-round-summary")?.classList.contains("hidden");
+        return lookupOpen || vocabOpen || pasteOpen || summaryOpen;
+      };
+
+      const resetCard = (animate = true) => {
+        card.style.transition = animate ? "transform 0.22s cubic-bezier(0.22, 1, 0.36, 1), opacity 0.22s ease" : "";
+        card.style.transform = "";
+        card.style.opacity = "";
+        badge.classList.remove("show");
+        if (animate) {
+          setTimeout(() => { card.style.transition = ""; }, 230);
+        }
+      };
+
+      card.addEventListener("touchstart", (e) => {
+        if (e.touches.length !== 1) return;
+        if (isBlockedTarget(e.target)) return;
+        const t = e.touches[0];
+        startX = t.clientX;
+        startY = t.clientY;
+        startTime = Date.now();
+        dx = 0;
+        dy = 0;
+        tracking = true;
+        lockedAxis = null;
+        card.style.transition = "none";
+      }, { passive: true });
+
+      card.addEventListener("touchmove", (e) => {
+        if (!tracking || e.touches.length !== 1) return;
+        const t = e.touches[0];
+        dx = t.clientX - startX;
+        dy = t.clientY - startY;
+
+        if (!lockedAxis) {
+          if (Math.abs(dy) > 12 && Math.abs(dy) >= Math.abs(dx) * 0.85) {
+            lockedAxis = "y";
+            tracking = false;
+            return;
+          }
+          if (Math.abs(dx) > 14 && Math.abs(dx) > Math.abs(dy) * 1.45) {
+            lockedAxis = "x";
+          } else {
+            return;
+          }
+        }
+
+        if (lockedAxis === "x") {
+          if (e.cancelable) e.preventDefault();
+          const atFirstPost = ((state.currentIdx || 0) <= 0 && dx > 0);
+          // Pure flat horizontal translation (zero rotation)
+          const dragX = atFirstPost ? dx * 0.22 : Math.max(-260, Math.min(260, dx));
+          const absDrag = Math.abs(dragX);
+          // Stay 100% solid for the first 45px, then smoothly fade out as distance grows
+          const fadeStart = 45;
+          const fadeSpan = 145;
+          const fade = (!atFirstPost && absDrag > fadeStart)
+            ? Math.max(0.18, 1 - ((absDrag - fadeStart) / fadeSpan) * 0.82)
+            : 1;
+
+          card.style.transform = `translate3d(${dragX}px, 0, 0)`;
+          card.style.opacity = String(fade);
+
+          if (absDrag > 52) {
+            if (dx < 0) {
+              badge.textContent = "下一則 →";
+              badge.style.left = "auto";
+              badge.style.right = "16px";
+            } else {
+              badge.textContent = atFirstPost ? "已經是第一篇囉" : "← 上一篇";
+              badge.style.right = "auto";
+              badge.style.left = "16px";
+            }
+            badge.classList.add("show");
+          } else {
+            badge.classList.remove("show");
+          }
+        }
+      }, { passive: false });
+
+      const finishSwipe = () => {
+        if (!tracking) return;
+        tracking = false;
+        if (lockedAxis !== "x") {
+          resetCard(false);
+          return;
+        }
+        const elapsed = Math.max(1, Date.now() - startTime);
+        const velocity = Math.abs(dx) / elapsed;
+        const threshold = Math.min(115, window.innerWidth * 0.22);
+        const triggered = Math.abs(dx) >= threshold || (velocity > 0.55 && Math.abs(dx) > 50);
+
+        badge.classList.remove("show");
+
+        if (triggered && dx < 0) {
+          // Swipe left -> Next post (flat horizontal exit)
+          card.style.transition = "transform 0.16s ease-out, opacity 0.16s ease-out";
+          card.style.transform = "translate3d(-160px, 0, 0)";
+          card.style.opacity = "0";
+          setTimeout(() => {
+            card.style.transition = "";
+            card.style.transform = "";
+            card.style.opacity = "";
+            document.getElementById("btn-next-post")?.click();
+            card.classList.remove("animate-card-pop", "animate-swipe-in-left", "animate-swipe-in-right");
+            void card.offsetWidth;
+            card.classList.add("animate-swipe-in-right");
+          }, 155);
+        } else if (triggered && dx > 0 && (state.currentIdx || 0) > 0) {
+          // Swipe right -> Previous post (flat horizontal exit)
+          card.style.transition = "transform 0.16s ease-out, opacity 0.16s ease-out";
+          card.style.transform = "translate3d(160px, 0, 0)";
+          card.style.opacity = "0";
+          setTimeout(() => {
+            card.style.transition = "";
+            card.style.transform = "";
+            card.style.opacity = "";
+            document.getElementById("btn-prev-post")?.click();
+            card.classList.remove("animate-card-pop", "animate-swipe-in-left", "animate-swipe-in-right");
+            void card.offsetWidth;
+            card.classList.add("animate-swipe-in-left");
+          }, 155);
+        } else {
+          resetCard(true);
+        }
+      };
+
+      card.addEventListener("touchend", finishSwipe, { passive: true });
+      card.addEventListener("touchcancel", () => { tracking = false; resetCard(true); }, { passive: true });
+    })();
+
     document.getElementById("btn-close-lookup").addEventListener("click", () => {
       state.selectedWord = null;
       document.getElementById("lookup-sheet").classList.add("hidden");
@@ -4418,9 +4738,14 @@
       state.roundPosts = [];
       advancePost(true);
     });
-    document.getElementById("btn-close-round-modal")?.addEventListener("click", () => {
+    const closeRoundModal = () => {
       document.getElementById("modal-round-summary")?.classList.add("hidden");
       state.roundPosts = [];
+      if (typeof updateRoundPill === "function") updateRoundPill();
+    };
+    document.getElementById("btn-close-round-modal")?.addEventListener("click", closeRoundModal);
+    document.getElementById("modal-round-summary")?.addEventListener("click", (e) => {
+      if (e.target && e.target.id === "modal-round-summary") closeRoundModal();
     });
 
     document.getElementById("btn-font-comfort")?.addEventListener("click", () => {
@@ -4475,30 +4800,5 @@
     renderPost();
     fetchLiveFeed();
   </script>
-
-  <!-- 5-Post Round Summary Modal (Gentle Stopping Point) -->
-  <div id="modal-round-summary" class="hidden fixed inset-0 z-50 bg-slate-900/50 backdrop-blur-xs flex items-center justify-center p-4">
-    <div class="soft-reveal bg-white rounded-3xl border border-slate-200 shadow-2xl max-w-md w-full p-6 space-y-4">
-      <div class="flex items-center justify-between">
-        <span class="text-xs font-bold px-2.5 py-1 rounded-full bg-emerald-50 text-emerald-700 border border-emerald-200">☕ 本輪 5 篇完成！</span>
-        <button id="btn-close-round-modal" type="button" class="text-slate-400 hover:text-slate-700 text-lg leading-none">✕</button>
-      </div>
-      <div class="space-y-1">
-        <h3 class="text-lg font-extrabold text-slate-900" id="round-summary-title">剛剛順順讀完 0 個英文字！</h3>
-        <p class="text-xs text-slate-600" id="round-summary-sub">眼睛累了就休息，或花 2 分鐘閉眼聽剛剛的故事複習～</p>
-      </div>
-      <div id="round-summary-verbs" class="space-y-1.5 max-h-44 overflow-y-auto"></div>
-      <div class="flex flex-col gap-2 pt-1">
-        <button id="btn-round-radio" type="button"
-          class="w-full py-2.5 px-4 rounded-2xl bg-amber-100 hover:bg-amber-200 text-amber-950 font-bold text-sm flex items-center justify-center gap-1.5 transition">
-          🎧 閉眼聽 2 分鐘（複習本輪故事與動詞）
-        </button>
-        <button id="btn-round-continue" type="button"
-          class="w-full py-2.5 px-4 rounded-2xl bg-indigo-600 hover:bg-indigo-700 text-white font-bold text-sm transition">
-          精神還不錯，再來 5 篇 →
-        </button>
-      </div>
-    </div>
-  </div>
 </body>
 </html>
