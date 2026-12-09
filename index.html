@@ -1794,7 +1794,7 @@
     async function fastTranslate(text, word = "", sentence = "") {
       // 1. Direct Google Translate GTX with dt=bd (multi-POS dictionary, ~200ms)
       try {
-        const gRes = await fetchWithTimeout(`https://translate.googleapis.com/translate_a/single?client=gtx&sl=en&tl=zh-TW&dt=t&dt=bd&q=${encodeURIComponent(text)}`, 2500);
+        const gRes = await fetchWithTimeout(`https://translate.googleapis.com/translate_a/single?client=gtx&sl=en&tl=zh-TW&dt=t&dt=bd&q=${encodeURIComponent(text)}`, 1600);
         if (gRes.ok) {
           const gData = await gRes.json();
           if (word && Array.isArray(gData?.[1]) && gData[1].length > 0) {
@@ -1826,7 +1826,7 @@
         if (buf.trim()) merged.push(buf.trim());
         const parts = [];
         for (const seg of merged.slice(0, 3)) {
-          const mmRes = await fetchWithTimeout(`https://api.mymemory.translated.net/get?q=${encodeURIComponent(seg)}&langpair=en|zh-TW`, 3000);
+          const mmRes = await fetchWithTimeout(`https://api.mymemory.translated.net/get?q=${encodeURIComponent(seg)}&langpair=en|zh-TW`, 1800);
           if (mmRes.ok) {
             const mmData = await mmRes.json();
             const mmText = (mmData?.responseData?.translatedText || "").trim();
@@ -1943,7 +1943,7 @@
         // Track 2: If Worker has GEMINI_API_KEY, upgrade silently to ✨ contextual meaning
         if (state.workerUrl && ctxSentence) {
           try {
-            const wRes = await fetchWithTimeout(`${state.workerUrl}/lookup?word=${encodeURIComponent(lower)}&sentence=${encodeURIComponent(ctxSentence)}`, 4500);
+            const wRes = await fetchWithTimeout(`${state.workerUrl}/lookup?word=${encodeURIComponent(lower)}&sentence=${encodeURIComponent(ctxSentence)}`, 7500);
             if (wRes.ok) {
               const wData = await wRes.json();
               if (wData && wData.source === "gemini" && wData.zh) {
@@ -3015,7 +3015,7 @@
             sentence: entry.sentence || "",
             meaning: entry.meaning || ""
           })
-        }, 9000);
+        }, 15000);
         const data = await res.json();
         if (data && data.ok && data.note) {
           entry.memTip = {
@@ -3030,12 +3030,18 @@
             renderWordTipPanel(entry.memTip, false);
           }
         } else {
-          renderWordTipPanel(null, false);
-          showToast("記憶技巧生成失敗，請確認 Worker 已更新至 v11");
+          const loadingEl = document.getElementById("tip-loading");
+          if (loadingEl) {
+            loadingEl.classList.remove("hidden");
+            loadingEl.textContent = `⚠️ 生成失敗（${data?.error || "請確認 Worker 已更新至 v12"}），再點一次「記憶技巧」可重試`;
+          }
         }
-      } catch {
-        renderWordTipPanel(null, false);
-        showToast("連線逾時，請稍後再試");
+      } catch (err) {
+        const loadingEl = document.getElementById("tip-loading");
+        if (loadingEl) {
+          loadingEl.classList.remove("hidden");
+          loadingEl.textContent = `⚠️ 連線逾時或網路不穩（${err?.message || "timeout"}），再點一次「記憶技巧」可重試`;
+        }
       }
     });
 
