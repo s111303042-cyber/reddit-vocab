@@ -12,7 +12,50 @@
     body {
       font-family: 'Inter', -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, "Noto Sans TC", sans-serif;
       -webkit-tap-highlight-color: transparent;
+      background: radial-gradient(circle at 12% 0%, rgba(129, 140, 248, 0.16), transparent 42%),
+                  radial-gradient(circle at 88% 8%, rgba(251, 146, 60, 0.14), transparent 40%),
+                  linear-gradient(180deg, #f7f8ff 0%, #fdfaf5 100%);
+      background-attachment: fixed;
     }
+    html.dark body {
+      background: radial-gradient(circle at 15% 0%, rgba(99, 102, 241, 0.22), transparent 45%),
+                  radial-gradient(circle at 85% 10%, rgba(236, 72, 153, 0.14), transparent 40%),
+                  linear-gradient(180deg, #0b1120 0%, #13122b 100%) !important;
+    }
+    html.cafe body {
+      background: radial-gradient(circle at 18% 0%, rgba(217, 119, 6, 0.14), transparent 45%),
+                  radial-gradient(circle at 88% 12%, rgba(245, 158, 11, 0.12), transparent 40%),
+                  linear-gradient(180deg, #f8efe0 0%, #f3e6cf 100%) !important;
+    }
+    .fm-studio-card {
+      background: linear-gradient(135deg, rgba(238, 242, 255, 0.95) 0%, rgba(255, 255, 255, 0.98) 55%, rgba(255, 247, 237, 0.95) 100%);
+      box-shadow: 0 6px 20px -8px rgba(79, 70, 229, 0.18), 0 2px 6px rgba(15, 23, 42, 0.04);
+    }
+    html.dark .fm-studio-card {
+      background: linear-gradient(135deg, rgba(30, 27, 75, 0.92) 0%, rgba(30, 41, 59, 0.95) 60%, rgba(49, 46, 129, 0.65) 100%) !important;
+      box-shadow: 0 8px 24px -8px rgba(99, 102, 241, 0.32);
+    }
+    html.cafe .fm-studio-card {
+      background: linear-gradient(135deg, #fff8eb 0%, #fcf4e3 60%, #faebd2 100%) !important;
+      box-shadow: 0 6px 18px -8px rgba(146, 64, 14, 0.18);
+    }
+    #post-card {
+      box-shadow: 0 10px 30px -12px rgba(79, 70, 229, 0.14), 0 2px 8px rgba(15, 23, 42, 0.04);
+      transition: transform 0.2s ease, box-shadow 0.2s ease;
+    }
+    .btn-tactile {
+      box-shadow: 0 3px 0 rgba(49, 46, 129, 0.25);
+      transition: transform 0.1s ease, box-shadow 0.1s ease, background-color 0.15s ease;
+    }
+    .btn-tactile:active {
+      transform: translateY(2px);
+      box-shadow: 0 1px 0 rgba(49, 46, 129, 0.25);
+    }
+    @keyframes livePulse {
+      0%, 100% { opacity: 1; transform: scale(1); }
+      50% { opacity: 0.4; transform: scale(0.85); }
+    }
+    .on-air-dot { animation: livePulse 1.1s ease-in-out infinite; }
     .word-token {
       display: inline;
       cursor: pointer;
@@ -149,6 +192,169 @@
       50% { transform: translateY(-3px) rotate(-3deg); }
     }
     .pet-bobbing { animation: petBob 0.75s ease-in-out infinite; }
+    /* Crisp rectangular perimeter border flash around tapped word */
+    @keyframes wordRectFlash {
+      0% {
+        box-shadow: inset 0 0 0 1.5px rgba(99, 102, 241, 0.95), 0 0 0 0 rgba(99, 102, 241, 0.55);
+      }
+      40% {
+        box-shadow: inset 0 0 0 1.5px rgba(129, 140, 248, 0.95), 0 0 0 3px rgba(99, 102, 241, 0.28), 0 0 10px 1px rgba(99, 102, 241, 0.35);
+      }
+      100% {
+        box-shadow: inset 0 0 0 1.5px rgba(99, 102, 241, 0), 0 0 0 5px rgba(99, 102, 241, 0);
+      }
+    }
+    @keyframes wordRectFlashCafe {
+      0% {
+        box-shadow: inset 0 0 0 1.5px rgba(180, 83, 9, 0.95), 0 0 0 0 rgba(217, 119, 6, 0.5);
+      }
+      40% {
+        box-shadow: inset 0 0 0 1.5px rgba(217, 119, 6, 0.95), 0 0 0 3px rgba(217, 119, 6, 0.26), 0 0 10px 1px rgba(217, 119, 6, 0.3);
+      }
+      100% {
+        box-shadow: inset 0 0 0 1.5px rgba(217, 119, 6, 0), 0 0 0 5px rgba(217, 119, 6, 0);
+      }
+    }
+    .word-glint {
+      border-radius: 5px;
+      animation: wordRectFlash 0.48s cubic-bezier(0.22, 1, 0.36, 1);
+    }
+    html.cafe .word-glint {
+      animation: wordRectFlashCafe 0.48s cubic-bezier(0.22, 1, 0.36, 1);
+    }
+    /* Floating rectangular perimeter flash (survives renderPost DOM refresh) */
+    @keyframes wordRectPerimeter {
+      0% {
+        opacity: 0.95;
+        transform: scale(0.96);
+        box-shadow: 0 0 0 0 rgba(99, 102, 241, 0.55), 0 0 8px 1px rgba(99, 102, 241, 0.45);
+      }
+      35% {
+        opacity: 1;
+        transform: scale(1.03);
+        box-shadow: 0 0 0 3px rgba(129, 140, 248, 0.32), 0 0 14px 2px rgba(99, 102, 241, 0.5);
+      }
+      100% {
+        opacity: 0;
+        transform: scale(1.06);
+        box-shadow: 0 0 0 6px rgba(99, 102, 241, 0), 0 0 0 0 rgba(99, 102, 241, 0);
+      }
+    }
+    @keyframes wordRectPerimeterCafe {
+      0% {
+        opacity: 0.95;
+        transform: scale(0.96);
+        box-shadow: 0 0 0 0 rgba(217, 119, 6, 0.55), 0 0 8px 1px rgba(217, 119, 6, 0.45);
+      }
+      35% {
+        opacity: 1;
+        transform: scale(1.03);
+        box-shadow: 0 0 0 3px rgba(245, 158, 11, 0.3), 0 0 14px 2px rgba(217, 119, 6, 0.45);
+      }
+      100% {
+        opacity: 0;
+        transform: scale(1.06);
+        box-shadow: 0 0 0 6px rgba(217, 119, 6, 0), 0 0 0 0 rgba(217, 119, 6, 0);
+      }
+    }
+    .word-rect-overlay {
+      position: fixed;
+      pointer-events: none;
+      z-index: 60;
+      border-radius: 6px;
+      border: 2px solid #6366f1;
+      background: rgba(99, 102, 241, 0.08);
+      animation: wordRectPerimeter 0.52s cubic-bezier(0.22, 1, 0.36, 1) forwards;
+    }
+    html.cafe .word-rect-overlay {
+      border-color: #d97706;
+      background: rgba(217, 119, 6, 0.08);
+      animation-name: wordRectPerimeterCafe;
+    }
+    html.dark .word-rect-overlay {
+      border-color: #818cf8;
+      background: rgba(129, 140, 248, 0.12);
+    }
+    /* User's own dark-styled reply card */
+    .my-reply-card {
+      background: linear-gradient(135deg, #1e293b 0%, #0f172a 100%) !important;
+      border-color: #334155 !important;
+      color: #f8fafc !important;
+    }
+    .my-reply-card .my-reply-text { color: #f1f5f9 !important; }
+    .my-reply-card .my-reply-author { color: #a5b4fc !important; }
+    .my-reply-card .my-reply-btn { color: #cbd5e1 !important; }
+    .my-reply-card .my-reply-btn:hover { color: #ffffff !important; }
+    .my-reply-card .word-lv1 { background-color: rgba(245, 158, 11, 0.28); color: #fde68a; }
+    /* Interactive Lego block for word memory tips */
+    .word-lego-block {
+      display: inline-flex;
+      flex-direction: column;
+      align-items: center;
+      padding: 4px 10px;
+      border-radius: 10px;
+      border: 1.5px solid #c7d2fe;
+      background: #eef2ff;
+      color: #3730a3;
+      font-weight: 700;
+      font-size: 13px;
+      cursor: pointer;
+      transition: transform 0.18s cubic-bezier(0.34, 1.56, 0.64, 1), background-color 0.18s, border-color 0.18s;
+    }
+    .word-lego-block:active { transform: scale(0.95); }
+    .word-lego-block.opened {
+      transform: translateY(-2px);
+      background: #ffffff;
+      border-color: #6366f1;
+      box-shadow: 0 4px 10px rgba(99, 102, 241, 0.16);
+    }
+    .word-lego-gloss {
+      font-size: 11px;
+      font-weight: 600;
+      color: #4f46e5;
+      margin-top: 2px;
+      max-height: 0;
+      overflow: hidden;
+      opacity: 0;
+      transition: max-height 0.22s ease, opacity 0.22s ease;
+    }
+    .word-lego-block.opened .word-lego-gloss {
+      max-height: 24px;
+      opacity: 1;
+    }
+    /* Threaded NPC reply card */
+    .npc-reply-card {
+      margin-left: 16px;
+      border-left: 3px solid #818cf8 !important;
+      background: #f8fafc;
+    }
+    html.cafe .npc-reply-card {
+      border-left-color: #d97706 !important;
+      background: #fffbeb;
+    }
+    html.dark .npc-reply-card {
+      border-left-color: #818cf8 !important;
+      background: #1e293b;
+    }
+    /* Tone pill bar */
+    .tone-pill {
+      padding: 4px 10px;
+      border-radius: 999px;
+      font-size: 11px;
+      font-weight: 600;
+      border: 1px solid #e2e8f0;
+      background: #ffffff;
+      color: #475569;
+      transition: all 0.15s ease;
+      cursor: pointer;
+    }
+    .tone-pill:hover { border-color: #a5b4fc; color: #4338ca; }
+    .tone-pill.active {
+      background: #4f46e5;
+      border-color: #4f46e5;
+      color: #ffffff;
+    }
+    .my-reply-card .word-lv2 { background-color: rgba(16, 185, 129, 0.28); color: #6ee7b7; }
     /* Confetti burst */
     @keyframes confettiDrop {
       0% { transform: translate(0, 0) scale(1); opacity: 1; }
@@ -177,8 +383,8 @@
   <header class="sticky top-0 z-30 bg-white/95 backdrop-blur border-b border-slate-200">
     <div class="max-w-2xl mx-auto px-4 h-14 flex items-center justify-between gap-2">
       <div class="flex items-center gap-2 min-w-0">
-        <span class="inline-flex items-center justify-center w-8 h-8 rounded-lg bg-indigo-600 text-white font-bold text-sm shrink-0">R</span>
-        <h1 class="font-bold text-slate-900 text-base truncate">Readit</h1>
+        <span class="inline-flex items-center justify-center w-8 h-8 rounded-xl bg-gradient-to-br from-indigo-500 via-violet-500 to-fuchsia-500 text-white font-bold text-sm shrink-0 shadow-sm">R</span>
+        <h1 class="font-extrabold tracking-tight bg-gradient-to-r from-indigo-700 to-violet-600 bg-clip-text text-transparent text-base truncate">Readit</h1>
       </div>
       <div class="flex items-center gap-1.5 shrink-0">
         <button id="btn-dark-mode" type="button" title="深色護眼模式"
@@ -214,17 +420,18 @@
     </div>
 
     <!-- Readit FM Mini Radio + Mochi Companion Bar -->
-    <section id="fm-pet-bar" class="bg-white rounded-2xl border border-slate-200 shadow-sm px-3.5 py-2.5 space-y-2">
+    <section id="fm-pet-bar" class="fm-studio-card rounded-2xl border border-indigo-200/80 px-3.5 py-2.5 space-y-2">
       <div class="flex items-center justify-between gap-2 flex-wrap">
-        <button id="btn-pet-poke" type="button" class="flex items-center gap-2 text-left min-w-0 flex-1 group">
-          <span id="pet-avatar-wrap" class="relative inline-flex items-center justify-center w-9 h-9 rounded-xl bg-indigo-50 border border-indigo-100 text-xl shrink-0 transition group-hover:scale-105">
+        <button id="btn-pet-poke" type="button" class="flex items-center gap-2.5 text-left min-w-0 flex-1 group">
+          <span id="pet-avatar-wrap" class="relative inline-flex items-center justify-center w-10 h-10 rounded-2xl bg-gradient-to-br from-amber-100 to-orange-100 border border-amber-200 text-2xl shrink-0 transition group-hover:scale-105 shadow-xs">
             <span id="pet-emoji">🐱</span>
             <span id="pet-acc" class="absolute -top-1.5 -right-1.5 text-xs leading-none"></span>
           </span>
           <div class="min-w-0">
-            <div class="flex items-center gap-1.5">
-              <span class="text-[11px] font-bold text-indigo-700">Mochi 電台搭檔</span>
-              <span id="pet-snacks-badge" class="text-[10px] px-1.5 py-0.5 rounded-full bg-amber-50 text-amber-700 border border-amber-200 font-semibold">🍪 0</span>
+            <div class="flex items-center gap-1.5 flex-wrap">
+              <span class="text-[11px] font-extrabold text-indigo-700">Mochi FM</span>
+              <span id="fm-on-air" class="hidden inline-flex items-center gap-1 text-[9px] font-extrabold px-1.5 py-0.5 rounded-full bg-rose-500 text-white tracking-wider"><span class="w-1.5 h-1.5 rounded-full bg-white on-air-dot"></span>ON AIR</span>
+              <span id="pet-snacks-badge" class="text-[10px] px-1.5 py-0.5 rounded-full bg-amber-100/90 text-amber-800 border border-amber-200 font-bold">🍪 0</span>
             </div>
             <p id="pet-bubble" class="text-[11px] text-slate-600 truncate">點我打招呼，或按右邊開 Readit FM 伴讀～</p>
           </div>
@@ -233,10 +440,10 @@
           <span id="fm-eq" class="eq-bars mr-1" aria-hidden="true">
             <span class="eq-bar"></span><span class="eq-bar"></span><span class="eq-bar"></span>
           </span>
-          <button id="btn-fm-prev" type="button" title="上一段" class="w-7 h-7 rounded-lg bg-slate-100 hover:bg-slate-200 text-slate-700 text-xs flex items-center justify-center transition">⏮</button>
-          <button id="btn-fm-toggle" type="button" title="播放 / 暫停電台" class="px-2.5 h-7 rounded-lg bg-indigo-600 hover:bg-indigo-700 text-white text-xs font-semibold flex items-center gap-1 transition">▶ 伴讀</button>
-          <button id="btn-fm-next" type="button" title="下一段" class="w-7 h-7 rounded-lg bg-slate-100 hover:bg-slate-200 text-slate-700 text-xs flex items-center justify-center transition">⏭</button>
-          <button id="btn-fm-speed" type="button" title="切換語速" class="px-2 h-7 rounded-lg bg-slate-100 hover:bg-slate-200 text-slate-700 text-[11px] font-bold transition">1.0x</button>
+          <button id="btn-fm-prev" type="button" title="上一段" class="w-7 h-7 rounded-xl bg-white/90 border border-slate-200 hover:bg-indigo-50 text-slate-700 text-xs flex items-center justify-center transition">⏮</button>
+          <button id="btn-fm-toggle" type="button" title="播放 / 暫停電台" class="btn-tactile px-3 h-7 rounded-xl bg-gradient-to-r from-indigo-600 to-violet-600 hover:from-indigo-700 hover:to-violet-700 text-white text-xs font-bold flex items-center gap-1">▶ 伴讀</button>
+          <button id="btn-fm-next" type="button" title="下一段" class="w-7 h-7 rounded-xl bg-white/90 border border-slate-200 hover:bg-indigo-50 text-slate-700 text-xs flex items-center justify-center transition">⏭</button>
+          <button id="btn-fm-speed" type="button" title="切換語速" class="px-2 h-7 rounded-xl bg-amber-50 border border-amber-200 hover:bg-amber-100 text-amber-800 text-[11px] font-extrabold transition">1.0x</button>
         </div>
       </div>
       <!-- Listen & Catch Word Challenge Banner -->
@@ -273,7 +480,8 @@
     </section>
 
     <!-- Post Reader Card -->
-    <article id="post-card" class="bg-white rounded-2xl border border-slate-200 shadow-sm overflow-hidden">
+    <article id="post-card" class="bg-white rounded-2xl border border-slate-200/90 overflow-hidden">
+      <div id="post-accent-bar" class="h-1.5 w-full bg-gradient-to-r from-indigo-500 via-violet-500 to-fuchsia-500"></div>
       <!-- Post Meta -->
       <div class="px-5 pt-4 pb-3 border-b border-slate-100 flex items-center justify-between gap-2">
         <div class="flex items-center gap-2 flex-wrap">
@@ -281,7 +489,11 @@
           <span id="post-tag" class="text-[11px] px-2 py-0.5 rounded-full bg-slate-100 text-slate-600"></span>
           <span id="post-radar" class="hidden text-[11px] px-2 py-0.5 rounded-full bg-emerald-50 text-emerald-700 border border-emerald-200 font-semibold"></span>
         </div>
-        <div class="flex items-center gap-1.5 shrink-0">
+        <div class="flex items-center gap-1.5 shrink-0 flex-wrap justify-end">
+          <button id="btn-toggle-tone" type="button"
+            class="text-xs font-semibold text-violet-700 hover:text-violet-900 bg-violet-50 hover:bg-violet-100 border border-violet-200 px-2.5 py-1 rounded-lg transition">
+            🎭 換語氣
+          </button>
           <button id="btn-explain-post" type="button"
             class="text-xs font-semibold text-amber-700 hover:text-amber-900 bg-amber-50 hover:bg-amber-100 border border-amber-200 px-2.5 py-1 rounded-lg transition">
             💡 解梗
@@ -291,6 +503,17 @@
             🔊 朗讀全文
           </button>
         </div>
+      </div>
+
+      <!-- AI Tone Switcher Bar -->
+      <div id="tone-bar" class="hidden px-5 py-2.5 bg-violet-50/70 border-b border-violet-100 flex items-center justify-between gap-2 flex-wrap">
+        <div class="flex items-center gap-1.5 flex-wrap">
+          <button type="button" class="tone-pill active" data-tone="original">📄 原版</button>
+          <button type="button" class="tone-pill" data-tone="eli5">🧸 5歲小孩秒懂</button>
+          <button type="button" class="tone-pill" data-tone="burnout">😮‍💨 厭世社畜</button>
+          <button type="button" class="tone-pill" data-tone="pirate">🏴‍☠️ 海盜戲精</button>
+        </div>
+        <span id="tone-status" class="text-[11px] font-medium text-violet-700"></span>
       </div>
 
       <!-- Pre-read Key Vocab Preview -->
@@ -376,7 +599,7 @@
           </button>
         </div>
         <button id="btn-next-post" type="button"
-          class="flex-1 sm:flex-none px-5 py-2 rounded-xl text-sm font-semibold bg-indigo-600 text-white hover:bg-indigo-700 transition shadow-sm">
+          class="btn-tactile flex-1 sm:flex-none px-5 py-2 rounded-xl text-sm font-bold bg-gradient-to-r from-indigo-600 to-violet-600 text-white hover:from-indigo-700 hover:to-violet-700">
           下一則 →
         </button>
       </div>
@@ -401,11 +624,32 @@
             class="text-xs px-2 py-1 rounded-lg text-slate-400 hover:text-rose-600 hover:bg-rose-50 transition">
             🗑️ 移除
           </button>
-          <button id="btn-close-lookup" type="button" class="text-slate-400 hover:text-slate-600 p-1 text-lg leading-none">✕</button>
+          <button id="btn-close-lookup" type="button" class="px-2 py-1 rounded-lg text-xs font-bold text-slate-500 hover:text-indigo-700 hover:bg-indigo-50 transition leading-none">✕</button>
         </div>
       </div>
 
       <p id="lookup-context" class="text-xs text-slate-500 mt-2 bg-slate-50 px-3 py-2 rounded-lg border border-slate-100 line-clamp-2"></p>
+
+      <!-- Interactive Memory Tip Panel -->
+      <div id="lookup-tip-panel" class="hidden mt-2.5 rounded-xl border border-indigo-100 bg-indigo-50/50 p-3 space-y-2.5 text-xs">
+        <div id="tip-loading" class="hidden text-indigo-600 font-medium">🐱 Mochi 正在幫你整理記憶技巧…</div>
+        <div id="tip-content" class="hidden space-y-2.5">
+          <div id="tip-blocks-wrap" class="hidden flex items-center gap-1.5 flex-wrap"></div>
+          <p id="tip-note" class="text-slate-700 leading-relaxed font-medium"></p>
+          <div id="tip-scene-wrap" class="hidden rounded-lg bg-white/90 border border-indigo-100 px-2.5 py-2 flex items-start justify-between gap-2">
+            <div>
+              <p id="tip-scene-en" class="text-slate-800 font-semibold"></p>
+              <p id="tip-scene-zh" class="text-[11px] text-slate-500 mt-0.5"></p>
+            </div>
+            <button id="btn-speak-tip-scene" type="button" class="shrink-0 text-[11px] px-2 py-1 rounded bg-indigo-50 hover:bg-indigo-100 text-indigo-700 font-semibold">🔊</button>
+          </div>
+          <div id="tip-quiz-wrap" class="hidden rounded-lg bg-white/90 border border-emerald-100 px-2.5 py-2">
+            <p id="tip-quiz-q" class="text-[11px] font-semibold text-slate-700 mb-1.5"></p>
+            <div id="tip-quiz-opts" class="flex items-center gap-2 flex-wrap"></div>
+            <p id="tip-quiz-feedback" class="hidden text-[11px] font-semibold mt-1.5"></p>
+          </div>
+        </div>
+      </div>
 
       <div class="mt-3 flex items-center justify-between gap-2 flex-wrap">
         <div class="flex items-center gap-1.5 flex-wrap">
@@ -416,6 +660,10 @@
           <button id="btn-speak-slow" type="button"
             class="px-2.5 py-1.5 rounded-lg text-xs font-medium bg-slate-100 hover:bg-slate-200 text-slate-700 transition">
             🐢 0.85x
+          </button>
+          <button id="btn-word-tip" type="button"
+            class="px-2.5 py-1.5 rounded-lg text-xs font-semibold bg-amber-50 hover:bg-amber-100 text-amber-800 border border-amber-200 transition">
+            🧠 記憶技巧
           </button>
           <button id="btn-lookup-phrase" type="button"
             class="hidden px-2.5 py-1.5 rounded-lg text-xs font-medium bg-indigo-50 hover:bg-indigo-100 text-indigo-700 border border-indigo-200 transition">
@@ -708,10 +956,15 @@
       paraReveal: {},
       paraTranslations: {},
       explanations: {},
+      commentExplanations: {},
+      rewrites: {},
+      activeTone: {},
+      npcTyping: {},
       // Readit FM runtime
       fmPlaying: false,
       fmWasPlayingBeforeLookup: false,
       fmSegIdx: -1,
+      fmSentIdx: 0,
       fmSegments: [],
       catchWord: "",
       catchDone: false,
@@ -863,13 +1116,14 @@
         const notes = type === "win" ? [523.25, 659.25, 783.99]
           : type === "levelup" ? [523.25, 659.25, 783.99, 1046.5]
           : type === "catch" ? [587.33, 880]
+          : type === "tap" ? [520]
           : [440];
         notes.forEach((freq, i) => {
           const osc = audioCtx.createOscillator();
           const gain = audioCtx.createGain();
           osc.type = type === "levelup" ? "triangle" : "sine";
           osc.frequency.setValueAtTime(freq, now + i * 0.08);
-          gain.gain.setValueAtTime(0.08, now + i * 0.08);
+          gain.gain.setValueAtTime(type === "tap" ? 0.035 : 0.08, now + i * 0.08);
           gain.gain.exponentialRampToValueAtTime(0.001, now + i * 0.08 + 0.22);
           osc.connect(gain);
           gain.connect(audioCtx.destination);
@@ -877,6 +1131,22 @@
           osc.stop(now + i * 0.08 + 0.24);
         });
       } catch (e) {}
+    }
+
+    function triggerWordTapFeedback(el) {
+      playSfx("tap");
+      if (!el) return;
+      const rect = el.getBoundingClientRect();
+      if (rect.width > 0 && rect.height > 0) {
+        const box = document.createElement("div");
+        box.className = "word-rect-overlay";
+        box.style.left = `${rect.left - 3}px`;
+        box.style.top = `${rect.top - 2}px`;
+        box.style.width = `${rect.width + 6}px`;
+        box.style.height = `${rect.height + 4}px`;
+        document.body.appendChild(box);
+        setTimeout(() => box.remove(), 560);
+      }
     }
 
     function burstConfetti(x = window.innerWidth / 2, y = window.innerHeight / 3) {
@@ -994,6 +1264,8 @@
       const paraBox = document.getElementById("post-paragraphs");
       if (btn) btn.textContent = state.fmPlaying ? "⏸ 暫停" : "▶ 伴讀";
       if (eq) eq.classList.toggle("eq-playing", state.fmPlaying);
+      const onAir = document.getElementById("fm-on-air");
+      if (onAir) onAir.classList.toggle("hidden", !state.fmPlaying);
       if (spd) spd.textContent = `${Number(state.fmRate.toFixed(2))}x`;
       if (paraBox) paraBox.classList.toggle("radio-active", state.fmPlaying);
 
@@ -1079,6 +1351,7 @@
       state.fmPlaying = false;
       if (resetSeg) {
         state.fmSegIdx = -1;
+        state.fmSentIdx = 0;
         state.catchWord = "";
         state.catchDone = false;
       }
@@ -1086,7 +1359,16 @@
       updateFmUI();
     }
 
-    function playFmSegment(segIndex) {
+    function resumeFmAfterLookup() {
+      if (state.fmWasPlayingBeforeLookup) {
+        state.fmWasPlayingBeforeLookup = false;
+        const resumeSeg = Math.max(0, state.fmSegIdx);
+        const resumeSent = Math.max(0, state.fmSentIdx || 0);
+        setTimeout(() => playFmSegment(resumeSeg, resumeSent), 120);
+      }
+    }
+
+    function playFmSegment(segIndex, startSentIdx = 0) {
       const post = getFilteredPosts()[state.currentIdx];
       if (!post) return;
       state.fmSegments = buildFmSegments(post);
@@ -1099,6 +1381,7 @@
       const myToken = fmPlayToken;
       clearSpeakingWordHighlight();
       state.fmSegIdx = segIndex;
+      state.fmSentIdx = startSentIdx;
       state.fmPlaying = true;
       if (!state.catchWord && !state.catchDone) {
         state.catchWord = pickCatchWordForPost(post);
@@ -1113,9 +1396,10 @@
         if (!state.fmPlaying || myToken !== fmPlayToken) return;
         if (sIdx >= sentences.length) {
           clearSpeakingWordHighlight();
-          playFmSegment(segIndex + 1);
+          playFmSegment(segIndex + 1, 0);
           return;
         }
+        state.fmSentIdx = sIdx;
         const chunk = sentences[sIdx];
         let boundaryFired = false;
 
@@ -1171,7 +1455,7 @@
         );
       }
 
-      playSentenceIdx(0);
+      playSentenceIdx(Math.min(startSentIdx, sentences.length - 1));
     }
 
     // Fetch helper with timeout (supports optional fetch options)
@@ -1295,9 +1579,44 @@
       const post = list[state.currentIdx];
 
       document.getElementById("feed-progress").textContent = `${state.currentIdx + 1} / ${list.length}`;
-      document.getElementById("post-sub").textContent = post.sub;
+      const subEl = document.getElementById("post-sub");
+      subEl.textContent = post.sub;
+      const accentBar = document.getElementById("post-accent-bar");
+      const subLow = (post.sub || "").toLowerCase();
+      if (subLow.includes("onion")) {
+        subEl.className = "text-xs font-bold px-2.5 py-0.5 rounded-full bg-emerald-50 text-emerald-700 border border-emerald-200";
+        if (accentBar) accentBar.className = "h-1.5 w-full bg-gradient-to-r from-emerald-400 via-teal-500 to-cyan-500";
+      } else if (subLow.includes("atlas")) {
+        subEl.className = "text-xs font-bold px-2.5 py-0.5 rounded-full bg-amber-50 text-amber-800 border border-amber-200";
+        if (accentBar) accentBar.className = "h-1.5 w-full bg-gradient-to-r from-amber-400 via-orange-500 to-rose-400";
+      } else if (subLow.includes("joke") || subLow.includes("shower") || subLow.includes("mildly")) {
+        subEl.className = "text-xs font-bold px-2.5 py-0.5 rounded-full bg-rose-50 text-rose-700 border border-rose-200";
+        if (accentBar) accentBar.className = "h-1.5 w-full bg-gradient-to-r from-pink-500 via-rose-500 to-orange-400";
+      } else {
+        subEl.className = "text-xs font-bold px-2.5 py-0.5 rounded-full bg-indigo-50 text-indigo-700 border border-indigo-200";
+        if (accentBar) accentBar.className = "h-1.5 w-full bg-gradient-to-r from-indigo-500 via-violet-500 to-fuchsia-500";
+      }
       document.getElementById("post-tag").textContent = post.tag;
-      document.getElementById("post-title").innerHTML = renderInteractiveText(post.title);
+      const curTone = state.activeTone[post.id] || "original";
+      const rw = curTone !== "original" ? state.rewrites[`${post.id}__${curTone}`] : null;
+      const activeTitle = rw ? rw.title : post.title;
+      const activeParagraphs = rw
+        ? rw.paragraphs.map((txt) => ({ en: txt, zh: "", idioms: [] }))
+        : post.paragraphs;
+      document.getElementById("post-title").innerHTML = renderInteractiveText(activeTitle);
+      // Sync tone pills UI
+      const toneLabels = { original: "", eli5: "🧸 5歲小孩秒懂版", burnout: "😮‍💨 厭世社畜版", pirate: "🏴‍☠️ 海盜戲精版" };
+      document.querySelectorAll("#tone-bar .tone-pill").forEach((btn) => {
+        btn.classList.toggle("active", btn.dataset.tone === curTone);
+      });
+      const toneStatus = document.getElementById("tone-status");
+      if (toneStatus && !toneStatus.dataset.loading) {
+        toneStatus.textContent = curTone !== "original" ? `目前顯示：${toneLabels[curTone]}` : "";
+      }
+      const toneBtn = document.getElementById("btn-toggle-tone");
+      if (toneBtn) {
+        toneBtn.textContent = curTone !== "original" ? `🎭 ${toneLabels[curTone].split(" ")[0]} 已切換` : "🎭 換語氣";
+      }
       // Familiar word radar (Lv.2 + Lv.3 words present in this post)
       const radarEl = document.getElementById("post-radar");
       if (radarEl) {
@@ -1351,8 +1670,8 @@
 
       // Paragraphs
       const paraContainer = document.getElementById("post-paragraphs");
-      paraContainer.innerHTML = post.paragraphs.map((p, idx) => {
-        const key = `${post.id}-p-${idx}`;
+      paraContainer.innerHTML = activeParagraphs.map((p, idx) => {
+        const key = `${post.id}-${curTone}-p-${idx}`;
         const rev = state.paraReveal[key] || 0;
         const hasIdioms = p.idioms && p.idioms.length > 0;
         const idiomHtml = (rev >= 1 && hasIdioms)
@@ -1414,21 +1733,38 @@
             ? (rev === 0 ? "🧩 拆片語" : (rev === 1 ? "譯 展開中文" : "隱藏"))
             : (rev >= 2 ? "隱藏" : "譯 展開中文");
 
+          const isMine = c.isMine || String(c.author || "").startsWith("u/你");
+          const isNpc = Boolean(c.isNpc);
+          const cExp = state.commentExplanations[key] || "";
+          const cExpHtml = cExp
+            ? `<div class="mt-2 rounded-lg bg-amber-50/90 border border-amber-200 px-2.5 py-2 text-xs text-amber-950 leading-relaxed"><span class="font-bold text-amber-700">💡 笑點解析：</span>${cExp}</div>`
+            : "";
+          const vibeBadge = c.vibe
+            ? `<span class="ml-1.5 text-[10px] px-1.5 py-0.5 rounded-full bg-indigo-100 text-indigo-700 font-semibold">${c.vibe}</span>`
+            : "";
+          const cardCls = isMine
+            ? "my-reply-card"
+            : (isNpc ? "npc-reply-card border-slate-200/80" : "bg-white border-slate-200/80");
           return `
-            <div class="bg-white p-3.5 rounded-xl border border-slate-200/80">
-              <div class="flex items-center justify-between mb-1">
-                <span class="text-xs font-semibold text-slate-500">${c.author}</span>
-                <div class="flex items-center gap-2">
-                  <button type="button" class="btn-save-quote text-[11px] text-slate-500 hover:text-amber-600" data-en="${c.en.replace(/"/g, "&quot;")}" data-sub="${post.sub}">⭐</button>
-                  <button type="button" class="btn-reveal text-[11px] text-slate-500 hover:text-indigo-600" data-key="${key}" data-has-idioms="${hasIdioms ? "1" : "0"}" data-en="${c.en.replace(/"/g, "&quot;")}">${btnLabel}</button>
+            <div class="${cardCls} p-3.5 rounded-xl border transition">
+              <div class="flex items-center justify-between mb-1 gap-2">
+                <span class="text-xs font-semibold ${isMine ? "my-reply-author" : "text-slate-500"}">${isNpc ? "↳ " : ""}${c.author}${vibeBadge}</span>
+                <div class="flex items-center gap-2 shrink-0">
+                  <button type="button" class="btn-explain-comment text-[11px] font-medium ${isMine ? "my-reply-btn" : "text-amber-700 hover:text-amber-900"}" data-ckey="${key}" data-en="${c.en.replace(/"/g, "&quot;")}">💡 解梗</button>
+                  <button type="button" class="btn-save-quote text-[11px] ${isMine ? "my-reply-btn" : "text-slate-500 hover:text-amber-600"}" data-en="${c.en.replace(/"/g, "&quot;")}" data-sub="${post.sub}">⭐</button>
+                  <button type="button" class="btn-reveal text-[11px] ${isMine ? "my-reply-btn" : "text-slate-500 hover:text-indigo-600"}" data-key="${key}" data-has-idioms="${hasIdioms ? "1" : "0"}" data-en="${c.en.replace(/"/g, "&quot;")}">${btnLabel}</button>
                 </div>
               </div>
-              <p class="text-sm leading-relaxed text-slate-800">${renderInteractiveText(c.en)}</p>
+              <p class="text-sm leading-relaxed ${isMine ? "my-reply-text" : "text-slate-800"}">${renderInteractiveText(c.en)}</p>
               ${idiomHtml}
               ${zhHtml}
+              ${cExpHtml}
             </div>
           `;
         }).join("");
+        if (state.npcTyping[post.id]) {
+          commContainer.innerHTML = `<div class="ml-4 px-3 py-2 rounded-xl border border-indigo-100 bg-indigo-50/60 text-xs text-indigo-700 font-medium animate-pulse">💬 虛擬鄉民正在看你的留言並打字回嘴中…</div>` + commContainer.innerHTML;
+        }
       } else {
         commContainer.innerHTML = `<p class="text-xs text-slate-400">點選上方「譯 展開中文」可翻譯整段內容</p>`;
       }
@@ -1474,14 +1810,30 @@
         }
       } catch (e) {}
 
-      // 2. MyMemory fallback
+      // 2. MyMemory fallback (auto-chunk >420 chars to avoid 500-char limit)
       try {
-        const mmRes = await fetchWithTimeout(`https://api.mymemory.translated.net/get?q=${encodeURIComponent(text)}&langpair=en|zh-TW`, 3000);
-        if (mmRes.ok) {
-          const mmData = await mmRes.json();
-          const mmText = (mmData?.responseData?.translatedText || "").trim();
-          if (mmText) return { pos: "vocab", zh: mmText };
+        const chunks = text.length <= 420 ? [text] : (text.match(/[^.!?]+[.!?]*/g) || [text.slice(0, 420)]);
+        const merged = [];
+        let buf = "";
+        for (const c of chunks) {
+          if ((buf + c).length > 420 && buf) {
+            merged.push(buf.trim());
+            buf = c;
+          } else {
+            buf += c;
+          }
         }
+        if (buf.trim()) merged.push(buf.trim());
+        const parts = [];
+        for (const seg of merged.slice(0, 3)) {
+          const mmRes = await fetchWithTimeout(`https://api.mymemory.translated.net/get?q=${encodeURIComponent(seg)}&langpair=en|zh-TW`, 3000);
+          if (mmRes.ok) {
+            const mmData = await mmRes.json();
+            const mmText = (mmData?.responseData?.translatedText || "").trim();
+            if (mmText && !mmText.includes("QUERY LENGTH LIMIT")) parts.push(mmText);
+          }
+        }
+        if (parts.length > 0) return { pos: "vocab", zh: parts.join(" ") };
       } catch (e) {}
 
       // 3. Worker fallback
@@ -1625,7 +1977,108 @@
         lvlBadge.textContent = "Lv.3 已畢業";
         lvlBadge.className = "text-xs px-2 py-0.5 rounded-full font-semibold bg-slate-100 text-slate-600";
       }
+      const closeBtn = document.getElementById("btn-close-lookup");
+      if (closeBtn) {
+        closeBtn.textContent = state.fmWasPlayingBeforeLookup ? "▶ 繼續唸 ✕" : "✕";
+      }
+      renderWordTipPanel(entry.memTip || null, false);
       document.getElementById("lookup-sheet").classList.remove("hidden");
+    }
+
+    function renderWordTipPanel(tip, isLoading) {
+      const panel = document.getElementById("lookup-tip-panel");
+      const loadingEl = document.getElementById("tip-loading");
+      const contentEl = document.getElementById("tip-content");
+      const tipBtn = document.getElementById("btn-word-tip");
+      if (!panel) return;
+      if (isLoading) {
+        panel.classList.remove("hidden");
+        loadingEl.classList.remove("hidden");
+        contentEl.classList.add("hidden");
+        return;
+      }
+      if (!tip) {
+        panel.classList.add("hidden");
+        loadingEl.classList.add("hidden");
+        contentEl.classList.add("hidden");
+        if (tipBtn) tipBtn.textContent = "🧠 記憶技巧";
+        return;
+      }
+      panel.classList.remove("hidden");
+      loadingEl.classList.add("hidden");
+      contentEl.classList.remove("hidden");
+      if (tipBtn) tipBtn.textContent = "🧠 收合技巧";
+
+      // 1. Interactive Lego blocks
+      const blocksWrap = document.getElementById("tip-blocks-wrap");
+      if (Array.isArray(tip.blocks) && tip.blocks.length > 0) {
+        blocksWrap.classList.remove("hidden");
+        blocksWrap.innerHTML = `<span class="text-[11px] font-semibold text-indigo-700 mr-1">🧱 點積木拆字：</span>` + tip.blocks.map((b, i) =>
+          `<button type="button" class="word-lego-block opened" data-idx="${i}"><span>${b.part}</span><span class="word-lego-gloss">${b.gloss}</span></button>`
+        ).join(`<span class="text-indigo-400 font-bold">+</span>`);
+        blocksWrap.querySelectorAll(".word-lego-block").forEach((btn) => {
+          btn.addEventListener("click", () => {
+            playSfx("tap");
+            btn.classList.toggle("opened");
+          });
+        });
+      } else {
+        blocksWrap.classList.add("hidden");
+      }
+
+      // 2. Friend-style Mochi note
+      document.getElementById("tip-note").textContent = `🐱 ${tip.note}`;
+
+      // 3. Micro-scene
+      const sceneWrap = document.getElementById("tip-scene-wrap");
+      if (tip.scene) {
+        sceneWrap.classList.remove("hidden");
+        document.getElementById("tip-scene-en").textContent = `🎬 ${tip.scene}`;
+        document.getElementById("tip-scene-zh").textContent = tip.sceneZh || "";
+      } else {
+        sceneWrap.classList.add("hidden");
+      }
+
+      // 4. 3-second 2-choice quiz
+      const quizWrap = document.getElementById("tip-quiz-wrap");
+      const fbEl = document.getElementById("tip-quiz-feedback");
+      fbEl.classList.add("hidden");
+      if (tip.quiz && Array.isArray(tip.quiz.options) && tip.quiz.options.length === 2) {
+        quizWrap.classList.remove("hidden");
+        document.getElementById("tip-quiz-q").textContent = `⚡ 3 秒快問：${tip.quiz.q}`;
+        const optsEl = document.getElementById("tip-quiz-opts");
+        optsEl.innerHTML = tip.quiz.options.map((opt, idx) =>
+          `<button type="button" class="tip-quiz-btn px-2.5 py-1 rounded-lg border border-slate-200 bg-slate-50 hover:border-indigo-400 text-xs font-semibold text-slate-700 transition" data-idx="${idx}">${opt}</button>`
+        ).join("");
+        optsEl.querySelectorAll(".tip-quiz-btn").forEach((btn) => {
+          btn.addEventListener("click", () => {
+            const picked = Number(btn.dataset.idx);
+            const correct = Number(tip.quiz.answer) || 0;
+            optsEl.querySelectorAll(".tip-quiz-btn").forEach((b) => {
+              b.disabled = true;
+              const bi = Number(b.dataset.idx);
+              if (bi === correct) {
+                b.className = "tip-quiz-btn px-2.5 py-1 rounded-lg border border-emerald-400 bg-emerald-50 text-xs font-bold text-emerald-800";
+              } else if (bi === picked) {
+                b.className = "tip-quiz-btn px-2.5 py-1 rounded-lg border border-rose-300 bg-rose-50 text-xs font-semibold text-rose-700";
+              }
+            });
+            fbEl.classList.remove("hidden");
+            if (picked === correct) {
+              playSfx("win");
+              feedPet(1, "⚡ 3 秒秒殺！這字已經刻進大腦了 +1 零食");
+              fbEl.textContent = "✅ 答對！這個搭配已經記起來了 (+1 零食)";
+              fbEl.className = "text-[11px] font-semibold mt-1.5 text-emerald-700";
+            } else {
+              playSfx("tap");
+              fbEl.textContent = `💡 正確是「${tip.quiz.options[correct]}」，看一眼就記住囉！`;
+              fbEl.className = "text-[11px] font-semibold mt-1.5 text-amber-700";
+            }
+          });
+        });
+      } else {
+        quizWrap.classList.add("hidden");
+      }
     }
 
     // In-Feed Quiz logic (Bidirectional: en2zh + audio cloze)
@@ -1966,8 +2419,21 @@
 
     // Event Listeners
     document.addEventListener("click", (e) => {
+      const lookupSheet = document.getElementById("lookup-sheet");
+      if (lookupSheet && !lookupSheet.classList.contains("hidden")) {
+        const insideSheet = e.target.closest("#lookup-sheet");
+        const isInteractive = e.target.closest(".word-token, button, a, input, textarea");
+        if (!insideSheet && !isInteractive) {
+          state.selectedWord = null;
+          lookupSheet.classList.add("hidden");
+          renderPost();
+          resumeFmAfterLookup();
+          return;
+        }
+      }
       const wordEl = e.target.closest(".word-token");
       if (wordEl) {
+        triggerWordTapFeedback(wordEl);
         lookupWord(wordEl.dataset.word, wordEl.dataset.display, wordEl.dataset.sentence, wordEl.dataset.next || "");
         return;
       }
@@ -2112,6 +2578,30 @@
       } else if (e.target.closest(".btn-speak-para")) {
         const idx = Number(e.target.closest(".btn-speak-para").dataset.paraIdx);
         playFmSegment(idx + 1);
+      } else if (e.target.closest(".btn-explain-comment")) {
+        const cBtn = e.target.closest(".btn-explain-comment");
+        const cKey = cBtn.dataset.ckey;
+        const cText = cBtn.dataset.en || "";
+        const post = getFilteredPosts()[state.currentIdx];
+        if (!post || !cText) return;
+        if (state.commentExplanations[cKey]) {
+          delete state.commentExplanations[cKey];
+          renderPost();
+          return;
+        }
+        state.commentExplanations[cKey] = "🧠 正在拆解這則留言的笑點與語氣…";
+        renderPost();
+        fetchWithTimeout(`${state.workerUrl}/explain`, {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ sub: `${post.sub} (神回覆)`, title: post.title, body: `鄉民留言：${cText}` })
+        }, 8500).then(r => r.json()).then(data => {
+          state.commentExplanations[cKey] = (data && data.explanation) ? data.explanation : "暫時無法解析這則留言，請稍後再試。";
+          renderPost();
+        }).catch(() => {
+          state.commentExplanations[cKey] = "連線解梗失敗，請稍後再試。";
+          renderPost();
+        });
       } else if (e.target.closest(".btn-quick-reply")) {
         const mood = e.target.closest(".btn-quick-reply").dataset.mood;
         submitMockReply(mood);
@@ -2322,7 +2812,7 @@
       if (state.fmPlaying) {
         stopFm(false);
       } else {
-        playFmSegment(state.fmSegIdx >= 0 ? state.fmSegIdx : 0);
+        playFmSegment(state.fmSegIdx >= 0 ? state.fmSegIdx : 0, state.fmSegIdx >= 0 ? (state.fmSentIdx || 0) : 0);
       }
     });
 
@@ -2343,7 +2833,7 @@
       updateFmUI();
       const label = state.fmRate <= 0.7 ? `${state.fmRate}x（超清晰慢速 🐢）` : `${state.fmRate}x`;
       showToast(`🎙️ 電台語速切換為 ${label}`);
-      if (state.fmPlaying) playFmSegment(state.fmSegIdx);
+      if (state.fmPlaying) playFmSegment(state.fmSegIdx, state.fmSentIdx || 0);
     });
 
     document.getElementById("btn-catch-hint").addEventListener("click", () => {
@@ -2441,7 +2931,8 @@
         author: `u/你 · ⬆️ ${votes}`,
         en: enReply,
         idioms: [],
-        zh: `你的原話：${text}`
+        zh: `你的原話：${text}`,
+        isMine: true
       });
 
       const card = document.getElementById("reply-upgrade-card");
@@ -2453,10 +2944,164 @@
       sendBtn.disabled = false;
 
       playSfx("win");
-      feedPet(1, "💬 回得超帥！鄉民們已經幫你按讚了～");
+      feedPet(1, "💬 回得超帥！正在等鄉民跳出來回嘴…");
       if (state.autoSpeakWord) speakText(enReply, 0.95);
+      state.npcTyping[post.id] = true;
       renderPost();
+
+      // Trigger virtual Reddit NPC replies asynchronously via free Workers AI
+      if (state.workerUrl) {
+        const postBody = (post.paragraphs || []).map(p => p.en).join(" ").slice(0, 300);
+        fetchWithTimeout(`${state.workerUrl}/npc-reply`, {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ userReply: enReply, title: post.title, sub: post.sub, body: postBody })
+        }, 9000).then(r => r.json()).then(d => {
+          state.npcTyping[post.id] = false;
+          if (d && d.ok && Array.isArray(d.replies) && d.replies.length > 0) {
+            if (!state.userReplies[post.id]) state.userReplies[post.id] = [];
+            const npcCards = d.replies.map((r) => ({
+              author: `u/${r.author} · ⬆️ ${r.score}`,
+              en: r.body,
+              idioms: [],
+              zh: r.zh || "",
+              vibe: r.vibe || "💬 鄉民回嘴",
+              isNpc: true
+            }));
+            // Insert NPC replies right after the user's newest dark card
+            state.userReplies[post.id].splice(1, 0, ...npcCards);
+            playSfx("tap");
+            feedPet(1, `🔥 有 ${npcCards.length} 位鄉民跳出來回你了！`);
+            showToast(`🔥 u/${d.replies[0].author} 回覆了你的留言！`);
+          }
+          renderPost();
+        }).catch(() => {
+          state.npcTyping[post.id] = false;
+          renderPost();
+        });
+      } else {
+        state.npcTyping[post.id] = false;
+        renderPost();
+      }
     }
+
+    // Button: Memory Tip inside lookup sheet
+    document.getElementById("btn-word-tip").addEventListener("click", async () => {
+      if (!state.selectedWord || !state.vocab[state.selectedWord]) return;
+      const entry = state.vocab[state.selectedWord];
+      const panel = document.getElementById("lookup-tip-panel");
+      if (entry.memTip) {
+        const isHidden = panel.classList.contains("hidden");
+        if (isHidden) {
+          renderWordTipPanel(entry.memTip, false);
+        } else {
+          panel.classList.add("hidden");
+          document.getElementById("btn-word-tip").textContent = "🧠 記憶技巧";
+        }
+        return;
+      }
+      if (!state.workerUrl) {
+        showToast("請先在設定頁確認 Worker 網址");
+        return;
+      }
+      playSfx("tap");
+      renderWordTipPanel(null, true);
+      try {
+        const res = await fetchWithTimeout(`${state.workerUrl}/word-tip`, {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({
+            word: entry.word,
+            sentence: entry.sentence || "",
+            meaning: entry.meaning || ""
+          })
+        }, 9000);
+        const data = await res.json();
+        if (data && data.ok && data.note) {
+          entry.memTip = {
+            blocks: data.blocks || [],
+            note: data.note,
+            scene: data.scene || "",
+            sceneZh: data.sceneZh || "",
+            quiz: data.quiz || null
+          };
+          saveStorage();
+          if (state.selectedWord === entry.word) {
+            renderWordTipPanel(entry.memTip, false);
+          }
+        } else {
+          renderWordTipPanel(null, false);
+          showToast("記憶技巧生成失敗，請確認 Worker 已更新至 v11");
+        }
+      } catch {
+        renderWordTipPanel(null, false);
+        showToast("連線逾時，請稍後再試");
+      }
+    });
+
+    document.getElementById("btn-speak-tip-scene").addEventListener("click", () => {
+      const txt = document.getElementById("tip-scene-en").textContent.replace(/^🎬\s*/, "").trim();
+      if (txt) speakText(txt, Math.min(state.fmRate, 0.95));
+    });
+
+    // Button: Toggle Tone Switcher bar & handle tone selection
+    document.getElementById("btn-toggle-tone").addEventListener("click", () => {
+      playSfx("tap");
+      document.getElementById("tone-bar").classList.toggle("hidden");
+    });
+
+    document.getElementById("tone-bar").addEventListener("click", async (e) => {
+      const pill = e.target.closest(".tone-pill");
+      if (!pill) return;
+      const tone = pill.dataset.tone;
+      const list = getFilteredPosts();
+      const post = list[state.currentIdx];
+      if (!post) return;
+      playSfx("tap");
+      if (tone === "original") {
+        state.activeTone[post.id] = "original";
+        renderPost();
+        return;
+      }
+      const cacheKey = `${post.id}__${tone}`;
+      if (state.rewrites[cacheKey]) {
+        state.activeTone[post.id] = tone;
+        renderPost();
+        return;
+      }
+      if (!state.workerUrl) {
+        showToast("請先確認 Worker 網址");
+        return;
+      }
+      const statusEl = document.getElementById("tone-status");
+      statusEl.dataset.loading = "1";
+      statusEl.textContent = "🎭 正在幫這篇換語氣…";
+      try {
+        const res = await fetchWithTimeout(`${state.workerUrl}/rewrite`, {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({
+            title: post.title,
+            paragraphs: (post.paragraphs || []).map(p => p.en),
+            tone
+          })
+        }, 12000);
+        const data = await res.json();
+        delete statusEl.dataset.loading;
+        if (data && data.ok && Array.isArray(data.paragraphs) && data.paragraphs.length > 0) {
+          state.rewrites[cacheKey] = { title: data.title || post.title, paragraphs: data.paragraphs };
+          state.activeTone[post.id] = tone;
+          playSfx("win");
+          feedPet(1, "🎭 語氣切換成功！換個口氣讀是不是輕鬆多了～");
+          renderPost();
+        } else {
+          statusEl.textContent = "切換失敗（請確認 Worker 已更新至 v11）";
+        }
+      } catch {
+        delete statusEl.dataset.loading;
+        statusEl.textContent = "連線逾時，請再點一次試試";
+      }
+    });
 
     document.getElementById("btn-send-mock-reply").addEventListener("click", () => {
       submitMockReply(document.getElementById("input-mock-reply").value);
@@ -2499,10 +3144,7 @@
       state.selectedWord = null;
       document.getElementById("lookup-sheet").classList.add("hidden");
       renderPost();
-      if (state.fmWasPlayingBeforeLookup) {
-        state.fmWasPlayingBeforeLookup = false;
-        playFmSegment(Math.max(0, state.fmSegIdx));
-      }
+      resumeFmAfterLookup();
     });
 
     document.getElementById("btn-speak-normal").addEventListener("click", () => {
@@ -2529,6 +3171,7 @@
       state.selectedWord = null;
       document.getElementById("lookup-sheet").classList.add("hidden");
       renderPost();
+      resumeFmAfterLookup();
     });
 
     document.getElementById("btn-open-vocab").addEventListener("click", () => {
@@ -2580,6 +3223,7 @@
       document.getElementById("lookup-sheet").classList.add("hidden");
       renderPost();
       showToast(`🗑️ 已移除「${removed}」`);
+      resumeFmAfterLookup();
     });
 
     document.getElementById("btn-like-post").addEventListener("click", () => {
