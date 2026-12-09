@@ -4035,65 +4035,6 @@
       if (txt) speakText(txt, Math.min(state.fmRate, 0.95));
     });
 
-    // Button: Toggle Tone Switcher bar & handle tone selection
-    document.getElementById("btn-toggle-tone").addEventListener("click", () => {
-      playSfx("tap");
-      document.getElementById("tone-bar").classList.toggle("hidden");
-    });
-
-    document.getElementById("tone-bar").addEventListener("click", async (e) => {
-      const pill = e.target.closest(".tone-pill");
-      if (!pill) return;
-      const tone = pill.dataset.tone;
-      const list = getFilteredPosts();
-      const post = list[state.currentIdx];
-      if (!post) return;
-      playSfx("tap");
-      if (tone === "original") {
-        state.activeTone[post.id] = "original";
-        renderPost();
-        return;
-      }
-      const cacheKey = `${post.id}__${tone}`;
-      if (state.rewrites[cacheKey]) {
-        state.activeTone[post.id] = tone;
-        renderPost();
-        return;
-      }
-      if (!state.workerUrl) {
-        showToast("請先確認 Worker 網址");
-        return;
-      }
-      const statusEl = document.getElementById("tone-status");
-      statusEl.dataset.loading = "1";
-      statusEl.textContent = "🎭 正在幫這篇換語氣…";
-      try {
-        const res = await fetchWithTimeout(`${state.workerUrl}/rewrite`, {
-          method: "POST",
-          headers: { "Content-Type": "application/json" },
-          body: JSON.stringify({
-            title: post.title,
-            paragraphs: (post.paragraphs || []).map(p => p.en),
-            tone
-          })
-        }, 12000);
-        const data = await res.json();
-        delete statusEl.dataset.loading;
-        if (data && data.ok && Array.isArray(data.paragraphs) && data.paragraphs.length > 0) {
-          state.rewrites[cacheKey] = { title: data.title || post.title, paragraphs: data.paragraphs };
-          state.activeTone[post.id] = tone;
-          playSfx("win");
-          feedPet(1, "🎭 語氣切換成功！換個口氣讀是不是輕鬆多了～");
-          renderPost();
-        } else {
-          statusEl.textContent = "切換失敗（請確認 Worker 已更新至 v11）";
-        }
-      } catch {
-        delete statusEl.dataset.loading;
-        statusEl.textContent = "連線逾時，請再點一次試試";
-      }
-    });
-
     document.getElementById("btn-send-mock-reply").addEventListener("click", () => {
       submitMockReply(document.getElementById("input-mock-reply").value);
     });
