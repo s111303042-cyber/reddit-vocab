@@ -1486,8 +1486,9 @@
         const data = await res.json();
         if (data && Array.isArray(data.posts) && data.posts.length > 0) {
           const customPosts = state.posts.filter(p => String(p.id).startsWith("custom-"));
-          const unread = data.posts.filter(p => !state.readIds.includes(p.id));
-          const freshPool = unread.length > 0 ? unread : data.posts;
+          const concisePosts = condenseFeedPosts(data.posts);
+          const unread = concisePosts.filter(p => !state.readIds.includes(p.id));
+          const freshPool = unread.length > 0 ? unread : concisePosts;
           // Guarantee Post #1 is effortless (image post or super short meme), then alternate light <-> game
           const easySubs = new Set(["r/mildlyinteresting", "r/showerthoughts", "r/dadjokes", "r/jokes"]);
           const lightList = freshPool.filter(p => p.image || easySubs.has((p.sub || "").toLowerCase()) || p.chill);
@@ -1863,6 +1864,60 @@
       renderPost();
     }
 
+    // Extract just the single sentence containing the target word (keeps Poll & Lookup crisp)
+    function extractSingleSentence(text, word) {
+      const clean = String(text || "").replace(/\s+/g, " ").trim();
+      if (!clean) return "";
+      const chunks = clean.match(/[^.!?\n]+(?:[.!?]+["'\])]*)?/g) || [clean];
+      let picked = "";
+      if (word) {
+        const escaped = word.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+        const re = new RegExp(`\\b${escaped}\\b`, "i");
+        picked = chunks.find(c => re.test(c)) || chunks[0];
+      } else {
+        picked = chunks[0];
+      }
+      picked = picked.trim();
+      if (picked.length > 180) {
+        picked = picked.slice(0, 177).replace(/\s+\S*$/, "") + "…";
+      }
+      return picked;
+    }
+
+    // Condense overly long feed articles into 2-3 punchy key sentences
+    function condenseFeedPosts(posts) {
+      return posts.map(p => {
+        if (!p || !Array.isArray(p.paragraphs)) return p;
+        const full = p.paragraphs.map(x => x.en || "").join(" ").replace(/\s+/g, " ").trim();
+        if (full.length <= 390 && p.paragraphs.length <= 2) return p;
+        const sents = (full.match(/[^.!?\n]+(?:[.!?]+["'\])]*)?/g) || [full])
+          .map(s => s.trim())
+          .filter(s => s.length >= 12 && !/^(read more|click here|subscribe|photo by)/i.test(s));
+        const kept = [];
+        let totalLen = 0;
+        for (const s of sents) {
+          if (kept.length >= 3 || (kept.length >= 2 && totalLen + s.length > 380)) break;
+          kept.push(s);
+          totalLen += s.length;
+        }
+        if (kept.length === 0 && full) kept.push(full.slice(0, 360).replace(/\s+\S*$/, "") + "…");
+        const newParas = [];
+        if (kept.length <= 2) {
+          newParas.push({ en: kept.join(" "), zh: "", idioms: [] });
+        } else {
+          newParas.push({ en: kept.slice(0, 2).join(" "), zh: "", idioms: [] });
+          newParas.push({ en: kept.slice(2).join(" "), zh: "", idioms: [] });
+        }
+        const wc = ([p.title || "", ...newParas.map(x => x.en)].join(" ").match(/[A-Za-z]+(?:'[A-Za-z]+)?/g) || []).length;
+        return {
+          ...p,
+          paragraphs: newParas,
+          tag: p.tag ? p.tag.replace(/\d+\s*字/, `${wc} 字`) : `⚡ 重點精選 · ${wc} 字`,
+          chill: p.chill || wc <= 90
+        };
+      });
+    }
+
     // Lookup Word (local dict first, then fastTranslate)
     async function lookupWord(lower, displayWord, sentence, nextWord = "") {
       // Listen-and-Catch hit check!
@@ -1888,12 +1943,13 @@
       let needsRemote = false;
 
       if (!entry) {
+        const shortSent = extractSingleSentence(sentence, lower);
         entry = {
           word: lower,
           level: 1,
           pos: dictHit ? dictHit.pos : "vocab",
           meaning: dictHit ? dictHit.zh : "🔍 翻譯中…",
-          sentence: sentence || "",
+          sentence: shortSent || "",
           updatedAt: Date.now()
         };
         if (!dictHit) needsRemote = true;
@@ -1903,8 +1959,8 @@
         feedPet(1, `🍪 收到新字「${lower}」，幫你記下來囉！`);
         showToast(`已自動收錄「${lower}」→ Lv.1 觀察中`);
       } else {
-        if (sentence && !entry.sentence) {
-          entry.sentence = sentence;
+        if (sentence && (!entry.sentence || entry.sentence.length > 200)) {
+          entry.sentence = extractSingleSentence(sentence, lower);
           saveStorage();
         }
         if (entry.meaning.includes("查詢") || entry.meaning.includes("翻譯中") || entry.meaning.includes("暫時無法")) {
@@ -2093,8 +2149,9 @@
       if (candidates.length === 0) return false;
 
       const target = candidates[Math.floor(Math.random() * candidates.length)];
+      const shortSent = extractSingleSentence(target.sentence, target.word);
       const regex = new RegExp(`\\b${target.word}\\b`, "i");
-      if (!regex.test(target.sentence)) return false;
+      if (!regex.test(shortSent)) return false;
 
       activeQuizWord = target.word;
       const canDoEn2Zh = isValidMeaning(target.meaning);
@@ -2111,7 +2168,7 @@
 
       if (mode === "en2zh") {
         badge.textContent = "📊 語境投票 · 哪個意思最對味？";
-        sentEl.innerHTML = target.sentence.replace(regex, m =>
+        sentEl.innerHTML = shortSent.replace(regex, m =>
           `<mark class="bg-indigo-100 text-indigo-900 font-bold px-1.5 py-0.5 rounded">${m}</mark>`
         );
 
@@ -2134,7 +2191,7 @@
         ).join("");
       } else {
         badge.textContent = "📊 填空投票 · 原本是哪個字？";
-        sentEl.textContent = target.sentence.replace(regex, "______");
+        sentEl.textContent = shortSent.replace(regex, "______");
 
         const userWords = Object.values(state.vocab)
           .filter(v => v.word !== target.word)
@@ -2235,25 +2292,26 @@
       const mode = (hasSent && Math.random() < 0.65) ? "cloze" : "en2zh";
       const safeRe = new RegExp(`\\b${target.word.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}\\b`, "i");
 
+      const shortSent = hasSent ? extractSingleSentence(target.sentence, target.word) : "";
       let options = [];
       let answer = "";
       let promptHtml = "";
       if (mode === "cloze") {
         answer = target.word;
-        promptHtml = target.sentence.replace(safeRe, `<span class="inline-block px-2 py-0.5 mx-0.5 rounded bg-indigo-100 text-indigo-800 font-bold">______</span>`);
+        promptHtml = shortSent.replace(safeRe, `<span class="inline-block px-2 py-0.5 mx-0.5 rounded bg-indigo-100 text-indigo-800 font-bold">______</span>`);
         const distractors = [...new Set([...Object.keys(state.vocab), ...Object.keys(MINI_DICT)])]
           .filter(w => w !== target.word).sort(() => 0.5 - Math.random()).slice(0, 3);
         options = [target.word, ...distractors].sort(() => 0.5 - Math.random());
       } else {
         answer = target.meaning;
-        promptHtml = hasSent
-          ? target.sentence.replace(safeRe, m => `<mark class="bg-amber-100 text-amber-900 font-bold px-1.5 py-0.5 rounded">${m}</mark>`)
+        promptHtml = shortSent
+          ? shortSent.replace(safeRe, m => `<mark class="bg-amber-100 text-amber-900 font-bold px-1.5 py-0.5 rounded">${m}</mark>`)
           : `單字 <mark class="bg-amber-100 text-amber-900 font-bold px-1.5 py-0.5 rounded">${target.word}</mark> 的意思最接近哪一個？`;
         const dPool = [...new Set([...Object.values(state.vocab).filter(v => v.word !== target.word && isValidMeaning(v.meaning)).map(v => v.meaning), ...Object.values(MINI_DICT).map(d => d.zh)])]
           .filter(m => m !== target.meaning).sort(() => 0.5 - Math.random()).slice(0, 3);
         options = [target.meaning, ...dPool].sort(() => 0.5 - Math.random());
       }
-      return { target, mode, promptHtml, options, answer };
+      return { target, mode, sentence: shortSent, promptHtml, options, answer };
     }
 
     function startModalPoll() {
@@ -2319,7 +2377,7 @@
               <span class="font-bold text-indigo-700">r/VocabPoll · 第 ${ps.qIdx + 1}/${ps.total} 題</span>
               <div class="flex items-center gap-2">
                 ${ps.combo >= 2 ? `<span class="px-2 py-0.5 rounded-full bg-orange-100 text-orange-700 font-bold">🔥 ${ps.combo} 連擊</span>` : ""}
-                <button type="button" class="mpoll-speak px-2 py-1 rounded-lg bg-slate-100 text-slate-700 font-medium" data-text="${(q.target.sentence || q.target.word).replace(/"/g, "&quot;")}">🔊 聽原句</button>
+                <button type="button" class="mpoll-speak px-2 py-1 rounded-lg bg-slate-100 text-slate-700 font-medium" data-text="${(q.sentence || q.target.word).replace(/"/g, "&quot;")}">🔊 聽原句</button>
               </div>
             </div>
             <p class="text-sm leading-relaxed text-slate-900 font-semibold">${q.promptHtml}</p>
@@ -2331,6 +2389,10 @@
                   <span class="poll-pct relative z-10 text-xs font-bold hidden"></span>
                 </button>
               `).join("")}
+            </div>
+            <div id="mpoll-zh-box" class="hidden rounded-xl bg-amber-50/90 border border-amber-200 px-3 py-2 text-xs space-y-1">
+              <p id="mpoll-word-zh" class="font-bold text-amber-900"></p>
+              <p id="mpoll-sent-zh" class="text-slate-600 hidden"></p>
             </div>
             <div id="mpoll-footer" class="hidden pt-1 flex items-center justify-between gap-2">
               <span id="mpoll-fb" class="text-xs font-semibold"></span>
@@ -2526,12 +2588,13 @@
             saveStorage();
             updateBadge();
           }
-          fb.textContent = `✨ 命中！「${targetWord}」已自動升級`;
+          const zhMean = isValidMeaning(state.vocab[targetWord]?.meaning) ? `（${state.vocab[targetWord].meaning}）` : "";
+          fb.textContent = `✨ 命中！「${targetWord}」${zhMean}已自動升級`;
           fb.className = "text-xs font-semibold text-emerald-700";
           setTimeout(() => {
             document.getElementById("quiz-card").classList.add("hidden");
             advancePost();
-          }, 1100);
+          }, 1700);
         } else {
           qOpt.classList.add("border-rose-300", "bg-rose-50/60");
           const hint = mode === "en2zh"
@@ -2644,7 +2707,28 @@
         });
         const fb = document.getElementById("mpoll-fb");
         const foot = document.getElementById("mpoll-footer");
+        const zhBox = document.getElementById("mpoll-zh-box");
+        const wordZhEl = document.getElementById("mpoll-word-zh");
+        const sentZhEl = document.getElementById("mpoll-sent-zh");
         if (foot) foot.classList.remove("hidden");
+        if (zhBox && wordZhEl) {
+          wordZhEl.textContent = `💡 ${q.target.word} ＝ ${q.target.meaning}`;
+          zhBox.classList.remove("hidden");
+          if (q.sentence && sentZhEl) {
+            sentZhEl.textContent = "📖 句子翻譯中…";
+            sentZhEl.classList.remove("hidden");
+            const curQIdx = ps.qIdx;
+            fastTranslate(q.sentence).then(res => {
+              if (state.pollSession.qIdx === curQIdx && sentZhEl) {
+                if (res && res.zh) {
+                  sentZhEl.textContent = `📖 ${res.zh}`;
+                } else {
+                  sentZhEl.classList.add("hidden");
+                }
+              }
+            });
+          }
+        }
         if (isCorrect) {
           ps.correct += 1;
           ps.combo += 1;
@@ -2672,7 +2756,8 @@
         } else {
           ps.combo = 0;
           btn.classList.add("border-rose-300", "bg-rose-50/60");
-          if (fb) { fb.textContent = `沒事，正解是「${q.answer}」下次再遇！`; fb.className = "text-xs font-medium text-rose-600"; }
+          const ansTip = q.mode === "cloze" ? `${q.answer}（${q.target.meaning}）` : q.answer;
+          if (fb) { fb.textContent = `沒事，正解是「${ansTip}」`; fb.className = "text-xs font-medium text-rose-600"; }
           if (state.autoSpeakWord) speakText(q.target.word, 0.9);
         }
       } else if (e.target.closest("#btn-pz-listen")) {
