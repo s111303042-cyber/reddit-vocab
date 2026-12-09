@@ -2536,9 +2536,9 @@
             const wRes = await fetchWithTimeout(`${state.workerUrl}/lookup?word=${encodeURIComponent(lower)}&sentence=${encodeURIComponent(ctxSentence)}`, 7500);
             if (wRes.ok) {
               const wData = await wRes.json();
-              if (wData && wData.source === "gemini" && wData.zh) {
+              if (wData && wData.zh) {
                 entry.pos = wData.pos || entry.pos;
-                entry.meaning = `✨ ${wData.zh}`;
+                entry.meaning = wData.note ? `✨ ${wData.zh}（${wData.note}）` : `✨ ${wData.zh}`;
                 saveStorage();
                 if (state.selectedWord === lower) {
                   renderLookupSheet(displayWord || entry.word, entry);
