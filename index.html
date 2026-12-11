@@ -1266,6 +1266,9 @@
       sentenceMode: (function () { try { return localStorage.getItem("readit_sentence_mode_v1") === "1"; } catch (e) { return false; } })(),
       sentenceIdx: 0,
       sentenceZh: {},
+      sentenceLadderOn: false, // per-post preference: ladder stays on across sentences of the same post
+      _sentenceLadderLoadingKey: null,
+      _sentenceLadderFailedKey: null,
       _sentencePostId: null,
       _sentenceDone: false,
       _sentenceList: [],
@@ -1920,6 +1923,46 @@
       renderPost();
     }
 
+    // --- Sentence ladder (🪜 梯子) ---
+    // Per-sentence cache key: post + sentence index + a hash of the sentence
+    // text, so a rewritten sentence never reuses a stale hint.
+    function sentenceLadderKey(postId, idx, sentence) {
+      let h = 0;
+      const s = String(sentence || "");
+      for (let i = 0; i < s.length; i++) { h = ((h << 5) - h + s.charCodeAt(i)) | 0; }
+      return `${postId}-s-${idx}-h${(h >>> 0).toString(36)}`;
+    }
+
+    function sentenceLadderUsable(oh, sentence) {
+      if (!oh) return false;
+      if (oh._text && oh._text !== sentence) return false;
+      return Boolean(oh.subject || oh.verb || oh.skeletonZh || (oh.glosses && oh.glosses.length) || oh.easyEn);
+    }
+
+    // Fetch the ladder for ONE sentence, on demand only. Never pre-fetches
+    // other sentences; a failed sentence is remembered so we don't retry in
+    // a render loop (toggling the ladder off/on clears it).
+    async function ensureSentenceLadder(post, sentence, idx) {
+      const key = sentenceLadderKey(post.id, idx, sentence);
+      if (sentenceLadderUsable(state.onionHints[key], sentence)) return true;
+      if (!state.workerUrl) return false;
+      if (state._sentenceLadderLoadingKey === key || state._sentenceLadderFailedKey === key) return false;
+      state._sentenceLadderLoadingKey = key;
+      renderPost();
+      await fetchOnionHint(key, sentence, false, "sentence");
+      const got = state.onionHints[key];
+      if (got) got._text = sentence;
+      if (state._sentenceLadderLoadingKey === key) state._sentenceLadderLoadingKey = null;
+      if (!sentenceLadderUsable(state.onionHints[key], sentence)) {
+        state._sentenceLadderFailedKey = key;
+        showToast("🧅 這句的梯子搭不上，先看原句");
+        renderPost();
+        return false;
+      }
+      renderPost();
+      return true;
+    }
+
     // Render the one-sentence view into the post-paragraphs container.
     // Falls back to the normal paragraph view when there is nothing to split.
     function renderSentenceMode(container, paras, post) {
@@ -1952,17 +1995,38 @@
       const cachedZh = state.sentenceZh[zhKey] || "";
       const voiceOk = voiceSupported();
       const isLast = idx === list.length - 1;
+      const ladderKey = sentenceLadderKey(post.id, idx, sentence);
+      const ladderOh = state.onionHints[ladderKey];
+      const ladderUsable = sentenceLadderUsable(ladderOh, sentence);
+      const ladderLoading = state.sentenceLadderOn && state._sentenceLadderLoadingKey === ladderKey;
+      const ladderFailed = state._sentenceLadderFailedKey === ladderKey;
+      const ladderActive = state.sentenceLadderOn && ladderUsable;
+      // Ladder is already on for this post: fetch this sentence's ladder on
+      // demand (deferred so we never re-render from inside a render).
+      if (state.sentenceLadderOn && !ladderUsable && !ladderLoading && !ladderFailed && state.workerUrl) {
+        setTimeout(() => { ensureSentenceLadder(post, sentence, idx); }, 0);
+      }
+      const sentenceHtml = ladderActive ? renderParagraphWithSkeleton(sentence, ladderOh) : renderInteractiveText(sentence);
+      const ladderLegend = ladderActive
+        ? `<div class="mt-2 rounded-xl bg-amber-50/75 border border-amber-200/80 px-3 py-1.5 text-xs flex items-center gap-2 flex-wrap">
+            <span class="px-1.5 py-0.5 rounded border-2 border-sky-600 bg-sky-50 text-sky-800 font-bold">藍框＝主詞</span>
+            <span class="px-1.5 py-0.5 rounded border-2 border-orange-600 bg-orange-50 text-orange-800 font-bold">橘框＝動詞</span>
+            ${ladderOh.skeletonZh ? `<span class="text-amber-900 font-medium">💡 ${ladderOh.skeletonZh}</span>` : ""}
+          </div>`
+        : (ladderLoading ? `<p class="mt-2 text-xs text-amber-700 bg-amber-50/70 px-3 py-1.5 rounded-lg">🧅 正在搭梯子…</p>` : "");
       container.innerHTML = `<div class="rounded-2xl bg-indigo-50/60 border border-indigo-200/80 px-4 py-4 space-y-3">
         <div class="flex items-center justify-between gap-2">
           <span class="text-[11px] font-bold px-2 py-0.5 rounded-full bg-indigo-600 text-white">📖 逐句閱讀</span>
           <span class="text-xs font-semibold text-slate-500">第 ${idx + 1} / ${list.length} 句</span>
         </div>
-        <p class="text-[19px] leading-relaxed text-slate-900 font-medium">${renderInteractiveText(sentence)}</p>
+        <p class="text-[19px] leading-relaxed text-slate-900 font-medium">${sentenceHtml}</p>
+        ${ladderLegend}
         <div id="sentence-zh-box" class="${cachedZh ? "" : "hidden"} mt-1 text-sm text-slate-600 bg-white px-3 py-2 rounded-lg border-l-2 border-indigo-400">${cachedZh || ""}</div>
         <div class="flex items-center gap-2 flex-wrap">
           <button type="button" id="btn-sentence-prev" ${idx === 0 ? "disabled" : ""} class="px-3 py-1.5 rounded-xl text-xs font-bold bg-white border border-slate-300 text-slate-700 hover:bg-slate-50 transition disabled:opacity-40 disabled:cursor-not-allowed">← 上一句</button>
           <button type="button" id="btn-sentence-next" class="px-3 py-1.5 rounded-xl text-xs font-bold bg-indigo-600 text-white hover:bg-indigo-700 transition">${isLast ? "讀完這篇 ✓" : "下一句 →"}</button>
           <button type="button" id="btn-sentence-zh" class="px-3 py-1.5 rounded-xl text-xs font-medium bg-white border border-slate-300 text-slate-700 hover:bg-slate-50 transition">${cachedZh ? "隱藏中文" : "看中文"}</button>
+          <button type="button" id="btn-sentence-ladder" class="px-3 py-1.5 rounded-xl text-xs font-medium border transition ${state.sentenceLadderOn ? "bg-amber-600 text-white border-amber-600" : "bg-white border-slate-300 text-slate-700 hover:bg-slate-50"}">🪜 梯子${state.sentenceLadderOn ? "：開" : ""}</button>
           <button type="button" id="btn-sentence-speak" ${voiceOk ? "" : "disabled"} class="px-3 py-1.5 rounded-xl text-xs font-medium bg-white border border-slate-300 text-slate-700 hover:bg-slate-50 transition disabled:opacity-40 disabled:cursor-not-allowed" ${voiceOk ? "" : "title=\"此瀏覽器不支援語音朗讀\""}>🔊 唸這句</button>
         </div>
         <p class="text-[11px] text-slate-400">點英文單字可以查意思 · 左右滑也能換句</p>
@@ -1970,6 +2034,17 @@
       document.getElementById("btn-sentence-prev")?.addEventListener("click", () => sentenceStep(-1));
       document.getElementById("btn-sentence-next")?.addEventListener("click", () => sentenceStep(1));
       document.getElementById("btn-sentence-speak")?.addEventListener("click", () => { if (voiceSupported()) speakText(sentence); });
+      document.getElementById("btn-sentence-ladder")?.addEventListener("click", () => {
+        state.sentenceLadderOn = !state.sentenceLadderOn;
+        state._sentenceLadderFailedKey = null;
+        if (state.sentenceLadderOn) {
+          showToast("🪜 梯子開了：主詞藍框、動詞橘框，上面還有中文小梯子");
+          ensureSentenceLadder(post, sentence, idx);
+        } else {
+          state._sentenceLadderLoadingKey = null;
+          renderPost();
+        }
+      });
       document.getElementById("btn-sentence-zh")?.addEventListener("click", async (e) => {
         const box = document.getElementById("sentence-zh-box");
         const btn = e.currentTarget;
@@ -2300,6 +2375,9 @@
         state._sentencePostId = post.id;
         state.sentenceIdx = 0;
         state._sentenceDone = false;
+        state.sentenceLadderOn = false;
+        state._sentenceLadderLoadingKey = null;
+        state._sentenceLadderFailedKey = null;
       }
 
       // Deep link: keep the URL on the current post so it can be shared.
