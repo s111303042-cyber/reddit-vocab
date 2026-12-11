@@ -146,6 +146,11 @@
     html.dark .word-lv2 { background-color: rgba(16, 185, 129, 0.25); color: #6ee7b7; border-bottom-color: #10b981; }
     html.dark input, html.dark textarea { background-color: #0f172a !important; color: #f1f5f9 !important; border-color: #475569 !important; }
     html.dark #explain-box { background-color: rgba(245, 158, 11, 0.14) !important; border-color: rgba(245, 158, 11, 0.35) !important; color: #fef3c7 !important; }
+    html.dark #icebreaker-box { background-color: rgba(30, 27, 75, 0.92) !important; border-color: rgba(129, 140, 248, 0.45) !important; }
+    html.dark #icebreaker-text { color: #e0e7ff !important; }
+    html.dark #icebreaker-box .text-indigo-700 { color: #a5b4fc !important; }
+    html.dark #icebreaker-box .text-orange-700 { color: #fdba74 !important; }
+    html.dark #icebreaker-box .text-slate-700 { color: #e0e7ff !important; }
     /* Cafe warm paper theme */
     html.cafe body { background-color: #f6efe2; color: #3d2f24; }
     html.cafe header, html.cafe #post-card, html.cafe #quiz-card, html.cafe #fm-pet-bar,
@@ -324,6 +329,8 @@
       font-size: 18.5px !important;
       line-height: 1.95 !important;
     }
+    body.font-comfort #post-title { font-size: 1.35rem !important; }
+    body.font-comfort #icebreaker-text { font-size: 0.85rem !important; }
     .para-text-main {
       line-height: 1.85;
     }
@@ -659,7 +666,7 @@
               <span id="fm-on-air" class="hidden inline-flex items-center gap-1 text-[9px] font-extrabold px-1.5 py-0.5 rounded-full bg-rose-500 text-white tracking-wider"><span class="w-1.5 h-1.5 rounded-full bg-white on-air-dot"></span>ON AIR</span>
               <span id="pet-snacks-badge" class="text-[10px] px-1.5 py-0.2 rounded-full bg-amber-100 text-amber-800 border border-amber-300/70 font-bold">🍪 0</span>
             </div>
-            <p id="pet-bubble" class="text-[11px] text-slate-600 truncate">點我打招呼，或左右滑卡片換篇～</p>
+            <p id="pet-bubble" class="text-[11px] text-slate-600 leading-snug" style="display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden">點我打招呼，或左右滑卡片換篇～</p>
           </div>
         </button>
         <div class="flex items-center gap-1 shrink-0">
@@ -981,7 +988,8 @@
       <div id="vocab-list" class="p-5 overflow-y-auto space-y-2.5 flex-1"></div>
 
       <!-- Backup & Worker Config Footer -->
-      <div class="px-5 py-3.5 bg-slate-50 border-t border-slate-200 space-y-2.5">
+      <details class="px-5 py-3.5 bg-slate-50 border-t border-slate-200 space-y-2.5">
+        <summary class="cursor-pointer text-xs font-bold text-slate-600 select-none">⚙️ 備份與 Worker 設定（點開）</summary>
         <div>
           <label for="input-worker-url" class="block text-[11px] font-semibold text-slate-500 mb-1">Cloudflare Worker 網址（抓文用）</label>
           <div class="flex items-center gap-2">
@@ -1014,7 +1022,7 @@
           <button id="btn-confirm-import" type="button"
             class="w-full py-1.5 rounded-lg text-xs font-semibold bg-indigo-600 text-white">確認還原單字庫</button>
         </div>
-      </div>
+      </details>
     </div>
   </div>
 
@@ -1256,6 +1264,7 @@
       seenPostIds: JSON.parse(localStorage.getItem("readit_seen_ids_v1") || "[]"),
       recentLearnedPhrases: JSON.parse(localStorage.getItem("readit_learned_phrases_v1") || "[]"),
       roundPosts: [],
+      skipRoundCountId: null, // post already counted in the round that just ended
       radioPlaying: false,
       tasteProfile: JSON.parse(localStorage.getItem("readit_taste_v1") || '{"likedTitles":[],"stanceCount":0,"clapbackWins":0}'),
       digestData: null,
@@ -1526,6 +1535,27 @@
       return utter;
     }
 
+    function voiceSupported() {
+      return ("speechSynthesis" in window) && typeof window.speechSynthesis !== "undefined";
+    }
+    // When the browser has no speech synthesis, disable the voice controls
+    // instead of letting them pretend to play (button would show pause / ON AIR
+    // with no sound at all).
+    function updateVoiceUI() {
+      const ok = voiceSupported();
+      const ids = ["btn-fm-toggle", "btn-fm-prev", "btn-fm-next", "btn-speak-post", "btn-bilingual-radio", "btn-round-radio"];
+      ids.forEach(id => {
+        const el = document.getElementById(id);
+        if (!el) return;
+        el.disabled = !ok;
+        el.classList.toggle("opacity-50", !ok);
+        el.classList.toggle("cursor-not-allowed", !ok);
+        if (!ok) el.title = "此瀏覽器不支援語音朗讀";
+      });
+      const fmBtn = document.getElementById("btn-fm-toggle");
+      if (fmBtn && !ok) fmBtn.textContent = "🔇 語音不支援";
+    }
+
     // Mochi Companion Pet UI
     function getPetAccessory() {
       const s = state.petSnacks;
@@ -1613,6 +1643,7 @@
         }
       }
       updatePetUI();
+      updateVoiceUI();
     }
 
     let fmKaraokeTimer = null;
@@ -1695,6 +1726,11 @@
     function playFmSegment(segIndex, startSentIdx = 0) {
       const post = getFilteredPosts()[state.currentIdx];
       if (!post) return;
+      if (!voiceSupported()) {
+        showToast("此瀏覽器不支援語音朗讀");
+        stopFm(true);
+        return;
+      }
       state.fmSegments = buildFmSegments(post);
       if (segIndex < 0 || segIndex >= state.fmSegments.length) {
         stopFm(true);
@@ -1796,8 +1832,38 @@
       }
     }
 
+    // One shared English-word counter: the round summary and the lifetime
+    // total must agree (they used to count differently: split-on-space vs
+    // letter-runs, which is how 260 vs 262 happened).
+    function countEnglishWords(text) {
+      return (String(text || "").match(/[A-Za-z]+(?:'[A-Za-z]+)?/g) || []).length;
+    }
+
+    // Insert a space where CJK text runs straight into Latin letters/digits
+    // (e.g. "Reno新開" -> "Reno 新開"); the Worker sometimes returns glued text.
+    function spaceCjkLatin(text) {
+      return String(text || "")
+        .replace(/([\u4e00-\u9fff\u3400-\u4dbf])([A-Za-z0-9])/g, "$1 $2")
+        .replace(/([A-Za-z0-9])([\u4e00-\u9fff\u3400-\u4dbf])/g, "$1 $2");
+    }
+
+    // Restore the post from #/post/<id> (shared link or back/forward).
+    function applyHashToCurrentIdx() {
+      const m = (window.location.hash || "").match(/^#\/post\/(.+)$/);
+      if (!m) return false;
+      const id = decodeURIComponent(m[1]);
+      const idx = state.posts.findIndex(p => String(p.id) === id);
+      if (idx === -1) return false;
+      const post = state.posts[idx];
+      if (state.chillOnly && !post.chill) state.chillOnly = false;
+      const fIdx = getFilteredPosts().indexOf(post);
+      if (fIdx === -1) return false;
+      state.currentIdx = fIdx;
+      return true;
+    }
+
     // Live Feed Fetch from Cloudflare Worker
-    async function fetchLiveFeed() {
+    async function fetchLiveFeed(isRefresh = false) {
       const statusEl = document.getElementById("feed-status");
       if (!state.workerUrl) {
         statusEl.textContent = "🟡 範例模式";
@@ -1805,7 +1871,7 @@
       }
       statusEl.textContent = "🔄 抓取遊戲與迷因看板中…";
       try {
-        const res = await fetchWithTimeout(`${state.workerUrl}/feed?subs=${encodeURIComponent(SUBREDDITS)}`, 7000);
+        const res = await fetchWithTimeout(`${state.workerUrl}/feed?subs=${encodeURIComponent(SUBREDDITS)}&_=${Date.now()}`, 7000);
         if (!res.ok) throw new Error("HTTP " + res.status);
         const data = await res.json();
         if (data && Array.isArray(data.posts) && data.posts.length > 0) {
@@ -1838,6 +1904,13 @@
           } : null;
           state.posts = digestCard ? [digestCard, ...customPosts, ...interleaved] : [...customPosts, ...interleaved];
           state.currentIdx = 0;
+          if (isRefresh && state.posts.length > 2) {
+            // "換一批" must visibly change the headline instead of landing
+            // on the same digest card again.
+            state.currentIdx = 1 + Math.floor(Math.random() * (state.posts.length - 1));
+          } else if (!isRefresh) {
+            applyHashToCurrentIdx();
+          }
           statusEl.textContent = "🟢 即時動態";
           statusEl.className = "text-[11px] px-2 py-0.5 rounded-full bg-emerald-100 text-emerald-800 font-medium";
           if (digestCard) fetchMochiDigest(interleaved.slice(0, 3));
@@ -1847,6 +1920,11 @@
         }
       } catch (e) {
         statusEl.textContent = `🟡 範例模式（${e.name === "AbortError" ? "連線逾時" : e.message}）`;
+        statusEl.className = "text-[11px] px-2 py-0.5 rounded-full bg-amber-100 text-amber-800";
+      }
+      // Never leave the status pill stuck on a loading message.
+      if (/載入|抓取/.test(statusEl.textContent)) {
+        statusEl.textContent = "🟡 範例模式（載入較慢，先看內建文章）";
         statusEl.className = "text-[11px] px-2 py-0.5 rounded-full bg-amber-100 text-amber-800";
       }
     }
@@ -2079,6 +2157,14 @@
       if (state.currentIdx < 0) state.currentIdx = list.length - 1;
       const post = list[state.currentIdx];
 
+      // Deep link: keep the URL on the current post so it can be shared.
+      // replaceState (not pushState) so re-renders do not spam history;
+      // the hashchange listener below handles back/forward + shared links.
+      try {
+        const h = "#/post/" + encodeURIComponent(post.id);
+        if (window.location.hash !== h) history.replaceState(null, "", h);
+      } catch (e) {}
+
       document.getElementById("feed-progress").textContent = `${state.currentIdx + 1} / ${list.length}`;
       const subEl = document.getElementById("post-sub");
       const accentBar = document.getElementById("post-accent-bar");
@@ -2138,7 +2224,7 @@
         const cachedIce = post.icebreaker || state.icebreakers[post.id];
         const cv = state.coreVerbs[post.id];
         if (cachedIce) {
-          iceText.innerHTML = renderInteractiveText(cachedIce);
+          iceText.innerHTML = renderInteractiveText(spaceCjkLatin(cachedIce));
           iceBox.classList.remove("hidden");
         } else if (state.workerUrl) {
           iceText.textContent = "🧋 Mochi 正在幫你濃縮 3 秒破冰＋抓核心動詞…";
@@ -2408,7 +2494,7 @@
           commContainer.innerHTML += `<div class="ml-4 px-3 py-2 rounded-xl border border-indigo-100 bg-indigo-50/60 text-xs text-indigo-700 font-medium animate-pulse">💬 虛擬鄉民正在看你的留言並打字回嘴中…</div>`;
         }
       } else {
-        commContainer.innerHTML = `<p class="text-xs text-slate-400">點選上方「譯 展開中文」可翻譯整段內容</p>`;
+        commContainer.innerHTML = `<p class="text-xs text-slate-400">還沒有留言。有留言時，點留言右上角「💬 拆黑話」→「譯 展開中文」就能看中文翻譯。</p>`;
       }
 
       // Update Heart Like button state
@@ -2950,13 +3036,13 @@
     function processCurrentPostCompletion() {
       const list = getFilteredPosts();
       const post = list[state.currentIdx];
-      if (!post) return;
+      if (!post || post.isDigest) return; // the digest card is not a read article
 
       // 1. Mark read & update daily goal
       if (!state.readIds.includes(post.id)) {
         state.readIds.push(post.id);
         state.dailyStats.count += 1;
-        const postWc = ([post.title, ...(post.paragraphs || []).map(p => p.en)].join(" ").match(/[A-Za-z]+/g) || []).length;
+        const postWc = countEnglishWords([post.title, ...(post.paragraphs || []).map(p => p.en)].join(" "));
         const prevK = Math.floor(state.lifetimeWords / 500);
         state.lifetimeWords += postWc;
         saveMetaV3();
@@ -3016,7 +3102,7 @@
         const d = await res.json();
         if (d && d.ok) {
           if (mode === "icebreaker" && d.icebreaker) {
-            state.icebreakers[post.id] = d.icebreaker;
+            state.icebreakers[post.id] = spaceCjkLatin(d.icebreaker);
             if (d.coreVerb && d.coreVerb.word) state.coreVerbs[post.id] = d.coreVerb;
             if (Array.isArray(d.preread) && d.preread.length > 0 && (!post.preread || post.preread.length === 0)) {
               post.preread = d.preread;
@@ -3025,7 +3111,7 @@
               state.postStances[post.id] = d.stances;
             }
           } else if (mode === "full" && Array.isArray(d.paragraphs) && d.paragraphs.length > 0) {
-            state.chinglishFull[post.id] = d.paragraphs;
+            state.chinglishFull[post.id] = d.paragraphs.map(t => spaceCjkLatin(t));
           }
           const cur = getFilteredPosts()[state.currentIdx];
           if (cur && cur.id === post.id) renderPost();
@@ -3118,8 +3204,14 @@
         if (state.recentTapHistory.length > 3) state.recentTapHistory = state.recentTapHistory.slice(-3);
         try { localStorage.setItem("readit_tap_hist_v1", JSON.stringify(state.recentTapHistory)); } catch (e) {}
 
-        const wc = [prevPost.title, ...(prevPost.paragraphs || []).map(p => p.en)].join(" ").split(/\s+/).filter(Boolean).length;
-        if (!state.roundPosts.some(r => r.id === prevPost.id)) {
+        const wc = countEnglishWords([prevPost.title, ...(prevPost.paragraphs || []).map(p => p.en)].join(" "));
+        if (prevPost.id === state.skipRoundCountId) {
+          // This post was already counted in the round that just ended:
+          // start a fresh round instead of counting it again (this is
+          // how round 2 used to open on "本輪 2/5").
+          state.roundPosts = [];
+          state.skipRoundCountId = null;
+        } else if (!state.roundPosts.some(r => r.id === prevPost.id)) {
           state.roundPosts.push({
             id: prevPost.id,
             title: prevPost.title,
@@ -3291,7 +3383,16 @@
           return;
         }
         if (!ps.current) {
-          listEl.innerHTML = `<div class="text-center py-8 space-y-2"><p class="text-sm text-slate-500">單字庫還沒有可出題的單字，先回文章點幾個英文單字吧！</p></div>`;
+          // A question needs at least 1 collected word WITH a valid Chinese
+          // meaning; a tapped word whose gloss has not loaded yet does not count.
+          const totalWords = Object.keys(state.vocab).length;
+          const validWords = Object.values(state.vocab).filter(v => isValidMeaning(v.meaning)).length;
+          const hint = totalWords === 0
+            ? "單字庫還沒有可出題的單字，先回文章點幾個英文單字吧！"
+            : (validWords === 0
+              ? `已收 ${totalWords} 個單字，但都還沒有中文解釋，所以出不了題。點開單字卡等解釋跑出來，再回來試試！`
+              : `出題需要至少 1 個帶中文解釋的單字，目前有 ${validWords} 個，正在準備題目…`);
+          listEl.innerHTML = `<div class="text-center py-8 space-y-2"><p class="text-sm text-slate-500">${hint}</p></div>`;
           return;
         }
         if (ps.qIdx >= ps.total) {
@@ -3757,7 +3858,9 @@
         });
       } else if (e.target.closest(".btn-quick-reply")) {
         const mood = e.target.closest(".btn-quick-reply").dataset.mood;
-        submitMockReply(mood);
+        const input = document.getElementById("input-mock-reply");
+        if (input) { input.value = mood; input.focus(); }
+        showToast("已幫你填好，改一下再按「送出」");
       } else if (e.target.closest(".mpoll-speak")) {
         speakText(e.target.closest(".mpoll-speak").dataset.text, state.fmRate);
       } else if (e.target.closest("#btn-poll-restart")) {
@@ -3900,7 +4003,8 @@
     });
 
     document.getElementById("btn-refresh-feed").addEventListener("click", () => {
-      fetchLiveFeed();
+      showToast("🔄 正在換一批…");
+      fetchLiveFeed(true);
     });
 
     document.getElementById("btn-chill-mode").addEventListener("click", () => {
@@ -3972,7 +4076,7 @@
             sWrap.classList.remove("hidden");
             sBar.style.width = `${Math.max(10, Math.min(100, pct))}%`;
             sLbl.textContent = pct >= 80 ? `${pct}% 🤡 超級陰陽怪氣` : (pct >= 50 ? `${pct}% 😏 滿滿玩梗` : `${pct}% 🌍 知識趣味`);
-            updatePetUI(pct >= 80 ? `🤡 偵測到 ${pct}% 陰陽怪氣，這篇超酸！` : `💡 原來如此！我幫你記下來了`);
+            feedPet(1, pct >= 80 ? `🤡 偵測到 ${pct}% 陰陽怪氣，這篇超酸！` : `💡 原來如此！我幫你記下來了`);
           }
         } else {
           expText.textContent = "暫時無法解析這篇的梗，請稍後再試。";
@@ -4687,6 +4791,11 @@
         showToast("⏹️ 已停止閉眼電台");
         return;
       }
+      if (!voiceSupported()) {
+        showToast("此瀏覽器不支援語音朗讀");
+        updateVoiceUI();
+        return;
+      }
       stopFm(true);
       const myToken = ++radioToken;
       state.radioPlaying = true;
@@ -4735,13 +4844,16 @@
     });
     document.getElementById("btn-round-continue")?.addEventListener("click", () => {
       document.getElementById("modal-round-summary")?.classList.add("hidden");
-      state.roundPosts = [];
+      // The current post was already counted in the round that just ended.
+      state.skipRoundCountId = (getFilteredPosts()[state.currentIdx] || {}).id || null;
       advancePost(true);
     });
     const closeRoundModal = () => {
       document.getElementById("modal-round-summary")?.classList.add("hidden");
-      state.roundPosts = [];
-      if (typeof updateRoundPill === "function") updateRoundPill();
+      // Keep this round listed until the user actually leaves the post;
+      // advancePost will start a fresh round and not re-count this post.
+      // (updateRoundPill never existed, so the old call did nothing.)
+      state.skipRoundCountId = (getFilteredPosts()[state.currentIdx] || {}).id || null;
     };
     document.getElementById("btn-close-round-modal")?.addEventListener("click", closeRoundModal);
     document.getElementById("modal-round-summary")?.addEventListener("click", (e) => {
@@ -4797,8 +4909,11 @@
 
     // Init
     loadStorage();
+    applyHashToCurrentIdx();
     renderPost();
     fetchLiveFeed();
+    updateVoiceUI();
+    window.addEventListener("hashchange", () => { if (applyHashToCurrentIdx()) renderPost(); });
   </script>
 </body>
 </html>
