@@ -803,7 +803,7 @@
         <!-- 🔥 一鍵站隊引戰（滑到留言區才看到，零打字門檻） -->
         <div id="stance-arena-box" class="hidden rounded-2xl bg-gradient-to-br from-orange-50/90 to-amber-50/70 border border-orange-200/80 p-3 space-y-2">
           <div class="flex items-center justify-between gap-2">
-            <span class="text-xs font-extrabold text-orange-800">🔥 滑到這裡，你站哪一邊？（點一下直接參戰）</span>
+            <span class="text-xs font-extrabold text-orange-800">🔥 滑到這裡，你站哪一邊？（點一下填進回覆框，改好再送出）</span>
             <span id="stance-poll-badge" class="hidden text-[11px] font-bold px-2 py-0.5 rounded-full bg-orange-100 text-orange-800"></span>
           </div>
           <div id="stance-btn-row" class="grid grid-cols-1 sm:grid-cols-2 gap-2"></div>
@@ -1278,6 +1278,10 @@
       recentLearnedPhrases: JSON.parse(localStorage.getItem("readit_learned_phrases_v1") || "[]"),
       roundPosts: [],
       skipRoundCountId: null, // post already counted in the round that just ended
+      feedLoading: false, // a feed fetch is in flight
+      feedFetchSeq: 0, // generation guard: stale fetches must not overwrite newer ones
+      feedLoaded: false, // live feed has loaded at least once
+      pendingDeepLinkId: null, // deep-link post id from the URL, not yet resolved
       radioPlaying: false,
       tasteProfile: JSON.parse(localStorage.getItem("readit_taste_v1") || '{"likedTitles":[],"stanceCount":0,"clapbackWins":0}'),
       digestData: null,
@@ -2000,20 +2004,30 @@
       const ladderUsable = sentenceLadderUsable(ladderOh, sentence);
       const ladderLoading = state.sentenceLadderOn && state._sentenceLadderLoadingKey === ladderKey;
       const ladderFailed = state._sentenceLadderFailedKey === ladderKey;
-      const ladderActive = state.sentenceLadderOn && ladderUsable;
+      // Only claim the ladder when it actually highlights something in
+      // THIS sentence (or at least glosses a word in it). Otherwise the
+      // legend would promise blue/orange boxes that were never drawn.
+      const ladderHighlighted = skeletonActuallyHighlighted(ladderOh, sentence);
+      const ladderGlossMatched = glossActuallyMatched(ladderOh, sentence);
+      const ladderActive = state.sentenceLadderOn && ladderUsable && (ladderHighlighted || ladderGlossMatched);
+      const ladderIncomplete = state.sentenceLadderOn && ladderUsable && !ladderActive;
       // Ladder is already on for this post: fetch this sentence's ladder on
       // demand (deferred so we never re-render from inside a render).
       if (state.sentenceLadderOn && !ladderUsable && !ladderLoading && !ladderFailed && state.workerUrl) {
         setTimeout(() => { ensureSentenceLadder(post, sentence, idx); }, 0);
       }
       const sentenceHtml = ladderActive ? renderParagraphWithSkeleton(sentence, ladderOh) : renderInteractiveText(sentence);
-      const ladderLegend = ladderActive
+      const ladderLegend = (ladderActive && ladderHighlighted)
         ? `<div class="mt-2 rounded-xl bg-amber-50/75 border border-amber-200/80 px-3 py-1.5 text-xs flex items-center gap-2 flex-wrap">
             <span class="px-1.5 py-0.5 rounded border-2 border-sky-600 bg-sky-50 text-sky-800 font-bold">藍框＝主詞</span>
             <span class="px-1.5 py-0.5 rounded border-2 border-orange-600 bg-orange-50 text-orange-800 font-bold">橘框＝動詞</span>
             ${ladderOh.skeletonZh ? `<span class="text-amber-900 font-medium">💡 ${ladderOh.skeletonZh}</span>` : ""}
           </div>`
-        : (ladderLoading ? `<p class="mt-2 text-xs text-amber-700 bg-amber-50/70 px-3 py-1.5 rounded-lg">🧅 正在搭梯子…</p>` : "");
+        : (ladderActive
+            ? `<p class="mt-2 text-xs text-amber-700 bg-amber-50/70 px-3 py-1.5 rounded-lg">🧅 這句的主詞／動詞沒對上原文，只顯示單字註解。</p>`
+            : (ladderIncomplete
+                ? `<p class="mt-2 text-xs text-amber-700 bg-amber-50/70 px-3 py-1.5 rounded-lg">🧅 這句的梯子資料不完整，主詞／動詞和單字註解都對不上原文，先看原句或點「看中文」。</p>`
+                : (ladderLoading ? `<p class="mt-2 text-xs text-amber-700 bg-amber-50/70 px-3 py-1.5 rounded-lg">🧅 正在搭梯子…</p>` : "")));
       container.innerHTML = `<div class="rounded-2xl bg-indigo-50/60 border border-indigo-200/80 px-4 py-4 space-y-3">
         <div class="flex items-center justify-between gap-2">
           <span class="text-[11px] font-bold px-2 py-0.5 rounded-full bg-indigo-600 text-white">📖 逐句閱讀</span>
@@ -2060,6 +2074,44 @@
       });
     }
 
+    // Read the post id from the URL hash (#/post/<id>), or null.
+    function hashPostId() {
+      const m = (window.location.hash || "").match(/^#\/post\/(.+)$/);
+      return m ? decodeURIComponent(m[1]) : null;
+    }
+
+    // Remember where the user is, so a refresh can bring them back to the
+    // same post and the same round position instead of resetting to 1/5.
+    const RESUME_KEY = "readit_resume_v1";
+    function saveResume() {
+      try {
+        const post = getFilteredPosts()[state.currentIdx];
+        if (!post || post.isDigest) return;
+        localStorage.setItem(RESUME_KEY, JSON.stringify({
+          postId: post.id,
+          roundPosts: (state.roundPosts || []).slice(0, 5),
+          savedAt: Date.now()
+        }));
+      } catch (e) {}
+    }
+    function restoreResume() {
+      try {
+        const raw = localStorage.getItem(RESUME_KEY);
+        if (!raw) return false;
+        const saved = JSON.parse(raw);
+        if (!saved || !saved.postId || Date.now() - (saved.savedAt || 0) > 86400000) return false;
+        const idx = state.posts.findIndex(p => String(p.id) === String(saved.postId));
+        if (idx === -1) return false;
+        const post = state.posts[idx];
+        if (state.chillOnly && !post.chill) state.chillOnly = false;
+        const fIdx = getFilteredPosts().indexOf(post);
+        if (fIdx === -1) return false;
+        state.currentIdx = fIdx;
+        if (Array.isArray(saved.roundPosts)) state.roundPosts = saved.roundPosts.slice(0, 5);
+        return true;
+      } catch (e) { return false; }
+    }
+
     // Restore the post from #/post/<id> (shared link or back/forward).
     function applyHashToCurrentIdx() {
       const m = (window.location.hash || "").match(/^#\/post\/(.+)$/);
@@ -2076,17 +2128,37 @@
     }
 
     // Live Feed Fetch from Cloudflare Worker
+    // Generation-guarded: a slow earlier fetch must never overwrite a newer
+    // refresh, and a stalled body parse must not hang forever (fetchWithTimeout
+    // only covers the headers — res.json() sits outside it, so the whole load
+    // is raced against a 10s overall deadline).
     async function fetchLiveFeed(isRefresh = false) {
       const statusEl = document.getElementById("feed-status");
+      const refreshBtn = document.getElementById("btn-refresh-feed");
       if (!state.workerUrl) {
         statusEl.textContent = "🟡 範例模式";
         return;
       }
-      statusEl.textContent = "🔄 抓取遊戲與迷因看板中…";
+      if (state.feedLoading) {
+        showToast(isRefresh ? "🔄 還在換一批，等一下喔！" : "還在載入文章，等一下喔！");
+        return;
+      }
+      state.feedLoading = true;
+      const mySeq = ++state.feedFetchSeq;
+      if (refreshBtn) { refreshBtn.disabled = true; refreshBtn.classList.add("opacity-50"); refreshBtn.textContent = "換中…"; }
+      statusEl.textContent = isRefresh ? "🔄 換一批中…" : "🔄 抓取遊戲與迷因看板中…";
       try {
-        const res = await fetchWithTimeout(`${state.workerUrl}/feed?subs=${encodeURIComponent(SUBREDDITS)}&_=${Date.now()}`, 7000);
-        if (!res.ok) throw new Error("HTTP " + res.status);
-        const data = await res.json();
+        const loadPromise = (async () => {
+          const res = await fetchWithTimeout(`${state.workerUrl}/feed?subs=${encodeURIComponent(SUBREDDITS)}&_=${Date.now()}`, 7000);
+          if (!res.ok) throw new Error("HTTP " + res.status);
+          return res.json();
+        })();
+        const data = await Promise.race([
+          loadPromise,
+          new Promise((_, reject) => setTimeout(() => reject(new Error("連線逾時")), 10000))
+        ]);
+        loadPromise.catch(() => {});
+        if (mySeq !== state.feedFetchSeq) return; // a newer fetch took over; don't touch the UI
         if (data && Array.isArray(data.posts) && data.posts.length > 0) {
           const customPosts = state.posts.filter(p => String(p.id).startsWith("custom-"));
           const concisePosts = condenseFeedPosts(data.posts);
@@ -2117,28 +2189,58 @@
           } : null;
           state.posts = digestCard ? [digestCard, ...customPosts, ...interleaved] : [...customPosts, ...interleaved];
           state.currentIdx = 0;
-          if (isRefresh && state.posts.length > 2) {
-            // "換一批" must visibly change the headline instead of landing
-            // on the same digest card again.
-            state.currentIdx = 1 + Math.floor(Math.random() * (state.posts.length - 1));
+          state.feedLoaded = true;
+          // A deep link (or a saved resume) wins over the refresh shuffle:
+          // never jump away from the post the user actually asked for.
+          let placed = false;
+          if (state.pendingDeepLinkId) {
+            placed = applyHashToCurrentIdx();
+            if (placed) {
+              state.pendingDeepLinkId = null;
+              saveResume();
+            } else {
+              if (!isRefresh) showToast("分享的這篇不在這批文章裡，已帶你到第一篇");
+              state.pendingDeepLinkId = null;
+            }
           } else if (!isRefresh) {
-            applyHashToCurrentIdx();
+            placed = applyHashToCurrentIdx() || restoreResume();
+          }
+          if (!placed) {
+            if (isRefresh && state.posts.length > 2) {
+              // "換一批" must visibly change the headline instead of landing
+              // on the same digest card again.
+              state.currentIdx = 1 + Math.floor(Math.random() * (state.posts.length - 1));
+            }
           }
           statusEl.textContent = "🟢 即時動態";
           statusEl.className = "text-[11px] px-2 py-0.5 rounded-full bg-emerald-100 text-emerald-800 font-medium";
           if (digestCard) fetchMochiDigest(interleaved.slice(0, 3));
           renderPost();
+          if (isRefresh) showToast("🔄 已換一批！");
         } else {
           throw new Error("看板暫無資料");
         }
       } catch (e) {
-        statusEl.textContent = `🟡 範例模式（${e.name === "AbortError" ? "連線逾時" : e.message}）`;
+        if (mySeq !== state.feedFetchSeq) return; // stale fetch: stay quiet
+        const reason = (e && e.name === "AbortError") || /逾時/.test(e.message || "") ? "連線逾時" : (e.message || "載入失敗");
+        statusEl.textContent = `🟡 換一批失敗（${reason}）`;
         statusEl.className = "text-[11px] px-2 py-0.5 rounded-full bg-amber-100 text-amber-800";
-      }
-      // Never leave the status pill stuck on a loading message.
-      if (/載入|抓取/.test(statusEl.textContent)) {
-        statusEl.textContent = "🟡 範例模式（載入較慢，先看內建文章）";
-        statusEl.className = "text-[11px] px-2 py-0.5 rounded-full bg-amber-100 text-amber-800";
+        // Keep the current post on screen. A pending deep link stays in the
+        // URL (renderPost skips overwriting it) so a later retry can still
+        // resolve it.
+        showToast(isRefresh
+          ? `換一批失敗（${reason}），再點一次「換一批」重試`
+          : `文章載入失敗（${reason}），先看內建文章，晚點再點「換一批」`);
+      } finally {
+        if (mySeq === state.feedFetchSeq) {
+          state.feedLoading = false;
+          if (refreshBtn) { refreshBtn.disabled = false; refreshBtn.classList.remove("opacity-50"); refreshBtn.textContent = "🔄 換一批"; }
+          // Never leave the status pill stuck on a loading message.
+          if (/載入|抓取|換一批中/.test(statusEl.textContent)) {
+            statusEl.textContent = "🟡 範例模式（載入較慢，先看內建文章）";
+            statusEl.className = "text-[11px] px-2 py-0.5 rounded-full bg-amber-100 text-amber-800";
+          }
+        }
       }
     }
 
@@ -2291,6 +2393,23 @@
       return [clean];
     }
 
+    // Does the Worker's ladder actually highlight anything in THIS text?
+    // The Worker sometimes returns a subject/verb (or glosses) that do not
+    // appear in the sentence at all — the legend must not claim boxes that
+    // were never drawn. The full fix (complete glosses, correct verbs) is
+    // a Worker prompt change; the frontend can only refuse to over-claim.
+    function skeletonActuallyHighlighted(oh, text) {
+      if (!oh || !text) return false;
+      const lower = String(text).toLowerCase();
+      const hit = (s) => s && s.length >= 2 && lower.includes(String(s).toLowerCase());
+      return hit(oh.subject) || hit(oh.verb);
+    }
+    function glossActuallyMatched(oh, text) {
+      if (!oh || !Array.isArray(oh.glosses) || !text) return false;
+      const lower = String(text).toLowerCase();
+      return oh.glosses.some(g => g && g.word && String(g.word).length >= 2 && lower.includes(String(g.word).toLowerCase()));
+    }
+
     function renderParagraphWithSkeleton(text, oh) {
       const lines = splitBreathChunksSafe(text, oh && oh.chunks);
       if (lines.length >= 2) {
@@ -2383,10 +2502,15 @@
       // Deep link: keep the URL on the current post so it can be shared.
       // replaceState (not pushState) so re-renders do not spam history;
       // the hashchange listener below handles back/forward + shared links.
-      try {
-        const h = "#/post/" + encodeURIComponent(post.id);
-        if (window.location.hash !== h) history.replaceState(null, "", h);
-      } catch (e) {}
+      // Don't overwrite the URL while a deep link is still unresolved:
+      // the first render happens before the live feed loads, and writing
+      // the fallback post's id here would destroy the shared link.
+      if (!state.pendingDeepLinkId) {
+        try {
+          const h = "#/post/" + encodeURIComponent(post.id);
+          if (window.location.hash !== h) history.replaceState(null, "", h);
+        } catch (e) {}
+      }
 
       document.getElementById("feed-progress").textContent = `${state.currentIdx + 1} / ${list.length}`;
       const subEl = document.getElementById("post-sub");
@@ -2595,13 +2719,18 @@
           : "";
         const oh = state.onionHints[key];
         const hasEasyEn = Boolean(oh && oh.easyEn);
+        // Only show the "blue = subject / orange = verb" legend when the
+        // Worker actually highlighted something in THIS paragraph.
+        const paraLadderHighlighted = skeletonActuallyHighlighted(oh, p.en);
         const onionHtml = (rev === 1)
           ? (oh
-              ? `<div class="soft-reveal mt-2 rounded-xl bg-amber-50/75 border border-amber-200/80 px-3 py-1.5 text-xs flex items-center gap-2 flex-wrap">
+              ? (paraLadderHighlighted
+                  ? `<div class="soft-reveal mt-2 rounded-xl bg-amber-50/75 border border-amber-200/80 px-3 py-1.5 text-xs flex items-center gap-2 flex-wrap">
                   <span class="px-1.5 py-0.5 rounded border-2 border-sky-600 bg-sky-50 text-sky-800 font-bold">藍框＝主詞</span>
                   <span class="px-1.5 py-0.5 rounded border-2 border-orange-600 bg-orange-50 text-orange-800 font-bold">橘框＝動詞</span>
                   ${oh.skeletonZh ? `<span class="text-amber-900 font-medium">💡 ${oh.skeletonZh}</span>` : ""}
                 </div>`
+                  : `<p class="mt-2 text-xs text-amber-700 bg-amber-50/70 px-3 py-1.5 rounded-lg">🧅 這段的梯子資料不完整（主詞／動詞沒對上原文），先看原句，單字點了還是可以查。</p>`)
               : (!hasIdioms ? `<p class="mt-2 text-xs text-amber-700 bg-amber-50/70 px-3 py-1.5 rounded-lg">🧅 正在拆行斷氣並搭好片語／中文梯子…</p>` : ""))
           : (rev >= 2 && hasEasyEn
               ? `<div class="soft-reveal mt-2 rounded-xl bg-emerald-50/85 border border-emerald-200 px-3 py-2 text-xs text-emerald-950">
@@ -3411,6 +3540,7 @@
     }
 
     function advancePost(skipRoundModal = false) {
+      state.pendingDeepLinkId = null; // the user moved on: a stale deep link no longer applies
       stopFm(true);
       stopBilingualRadio();
       state.fmWasPlayingBeforeLookup = false;
@@ -3487,6 +3617,7 @@
       }
       state.selectedWord = null;
       document.getElementById("lookup-sheet").classList.add("hidden");
+      saveResume();
       renderPost();
       const card = document.getElementById("post-card");
       card.classList.remove("animate-card-pop");
@@ -3863,8 +3994,10 @@
         const list = getFilteredPosts();
         const idx = list.findIndex(x => x.id === targetId);
         if (idx !== -1) {
+          state.pendingDeepLinkId = null;
           state.currentIdx = idx;
           playSfx("tap");
+          saveResume();
           renderPost();
           triggerCardGlide();
           window.scrollTo({ top: 0, behavior: "smooth" });
@@ -3875,31 +4008,15 @@
       const stanceBtn = e.target.closest(".btn-pick-stance");
       if (stanceBtn) {
         const post = getFilteredPosts()[state.currentIdx];
-        if (!post || state.pickedStances[post.id]) return;
-        const idx = Number(stanceBtn.dataset.idx || 0);
+        if (!post) return;
         const en = stanceBtn.dataset.en || "";
-        const zh = stanceBtn.dataset.zh || "";
-        const pct = 58 + Math.floor(Math.random() * 26);
-        state.pickedStances[post.id] = { idx, pct, en };
-        state.tasteProfile.stanceCount = (state.tasteProfile.stanceCount || 0) + 1;
-        saveTasteProfile();
-        if (!state.userReplies[post.id]) state.userReplies[post.id] = [];
-        state.userReplies[post.id].push({
-          author: `u/你 · ⬆️ ${12 + Math.floor(Math.random() * 28)}`,
-          en,
-          idioms: [],
-          zh,
-          isMine: true
-        });
-        if (!state.recentLearnedPhrases.includes(en)) {
-          state.recentLearnedPhrases.unshift(en);
-          state.recentLearnedPhrases = state.recentLearnedPhrases.slice(0, 5);
-          try { localStorage.setItem("readit_learned_phrases_v1", JSON.stringify(state.recentLearnedPhrases)); } catch (e) {}
-        }
-        playSfx("correct");
-        speakText(en, 0.92);
-        showToast(`🔥 站隊成功！${pct}% 鄉民挺你，老外正在打字回嘴…`);
-        triggerNpcRepliesForPost(post, en);
+        // Fill in, don't auto-post: the stance line goes into the reply box
+        // so the user can edit it and press 送出. Nothing is posted and no
+        // vote is cast until they send it themselves — so there is nothing
+        // to undo.
+        const input = document.getElementById("input-mock-reply");
+        if (input) { input.value = en; input.focus(); }
+        showToast("已幫你填好站隊那句，改一下再按「送出」才會發佈");
         return;
       }
 
@@ -4228,7 +4345,6 @@
     });
 
     document.getElementById("btn-refresh-feed").addEventListener("click", () => {
-      showToast("🔄 正在換一批…");
       fetchLiveFeed(true);
     });
 
@@ -4392,6 +4508,23 @@
 
     // Low-friction Mock Reply generator (Chinese / Chinglish / English -> Idiomatic Reddit Reply)
     let lastMockReplyEn = "";
+    // A polished reply must be a usable English sentence, not a bare
+    // subreddit/user reference or meme tag. The Worker sometimes returns
+    // e.g. "r/me_irl" for "這超好笑" — that is not a reply anyone can
+    // post. The full fix (a better polish) is a Worker prompt change;
+    // the frontend must at least refuse to post the empty result as if
+    // it worked.
+    function isUsablePolishedEn(s) {
+      const t = String(s || "").trim();
+      if (t.length < 2) return false;
+      if (/^(r|u)\/[A-Za-z0-9_-]+$/.test(t)) return false;
+      const latinWords = t.match(/[A-Za-z]+(?:'[A-Za-z]+)?/g) || [];
+      if (latinWords.length >= 2) return true;
+      // A single English word only counts if the whole reply is English
+      // (e.g. "LOL", "Hilarious!") — not "這超好笑 lol".
+      return latinWords.length === 1 && !/[一-鿿]/.test(t);
+    }
+
     async function submitMockReply(rawInput) {
       const text = (rawInput || "").trim();
       if (!text) {
@@ -4403,7 +4536,7 @@
       const sendBtn = document.getElementById("btn-send-mock-reply");
       sendBtn.textContent = "潤飾中…";
       sendBtn.disabled = true;
-
+      try {
       let enReply = "";
       let tip = "✨ 已幫你轉成自然口語，直接發佈到留言區！";
       let calque = "";
@@ -4416,7 +4549,7 @@
           }, 5500);
           if (r.ok) {
             const d = await r.json();
-            if (d && d.ok && d.en) {
+            if (d && d.ok && isUsablePolishedEn(d.en)) {
               enReply = d.en;
               if (d.tip) tip = d.tip;
               if (d.calque) calque = d.calque;
@@ -4447,6 +4580,13 @@
         if (!/[.!?]$/.test(enReply)) enReply += " lol";
       }
 
+      if (!isUsablePolishedEn(enReply)) {
+        // No usable English came back from the Worker or the fallback:
+        // do not post an empty card. Keep the user's text so they can retry.
+        showToast("潤飾失敗（後端回的不是一句英文），原句還在，點送出再試一次");
+        return;
+      }
+
       lastMockReplyEn = enReply;
       if (!state.userReplies[post.id]) state.userReplies[post.id] = [];
       const votes = 18 + Math.floor(Math.random() * 65);
@@ -4471,9 +4611,8 @@
         }
       }
       card.classList.remove("hidden");
+      // Clear the input only now that the polished reply is actually posted.
       document.getElementById("input-mock-reply").value = "";
-      sendBtn.textContent = "送出";
-      sendBtn.disabled = false;
 
       playSfx("win");
       feedPet(1, "💬 回得超帥！正在等鄉民跳出來回嘴…");
@@ -4517,6 +4656,12 @@
       } else {
         state.npcTyping[post.id] = false;
         renderPost();
+      }
+      } finally {
+        // The button must always come back from "潤飾中…", success or
+        // failure — otherwise one thrown error leaves it stuck forever.
+        sendBtn.textContent = "送出";
+        sendBtn.disabled = false;
       }
     }
 
@@ -4604,9 +4749,11 @@
 
     document.getElementById("btn-prev-post").addEventListener("click", () => {
       stopFm(true);
+      state.pendingDeepLinkId = null;
       const list = getFilteredPosts();
       state.currentIdx = (state.currentIdx - 1 + list.length) % list.length;
       document.getElementById("quiz-card").classList.add("hidden");
+      saveResume();
       renderPost();
       triggerCardGlide();
       window.scrollTo({ top: 0, behavior: "smooth" });
@@ -5144,13 +5291,22 @@
       document.getElementById("post-image-wrap").classList.add("hidden");
     });
 
-    // Init
+    // Init — capture the incoming deep link BEFORE the first render:
+    // renderPost() rewrites the URL hash to the current post, and at this
+    // point only the local fallback posts exist, so rendering first would
+    // destroy a real deep link (#/post/p1) before the live feed loads.
     loadStorage();
-    applyHashToCurrentIdx();
+    state.pendingDeepLinkId = hashPostId();
     renderPost();
     fetchLiveFeed();
     updateVoiceUI();
-    window.addEventListener("hashchange", () => { if (applyHashToCurrentIdx()) renderPost(); });
+    window.addEventListener("hashchange", () => {
+      const id = hashPostId();
+      if (!id) return;
+      state.pendingDeepLinkId = id;
+      if (applyHashToCurrentIdx()) { state.pendingDeepLinkId = null; saveResume(); renderPost(); }
+      else showToast("這篇不在目前這批文章裡，換一批再試試");
+    });
   </script>
 </body>
 </html>
