@@ -345,6 +345,14 @@
       padding-left: 0.55rem;
       border-left: 2.5px solid rgba(99, 102, 241, 0.28);
     }
+    /* Ladder glosses (ruby <rt>) used to blur into the line above: the
+       annotation needs its own vertical room. Keep the gloss small and
+       on one line, and give any paragraph/sentence carrying a ladder
+       extra line-height so the gloss never overlaps neighbouring text. */
+    ruby.word-ladder, ruby.phrase-ladder { ruby-align: center; line-height: 1; }
+    ruby.word-ladder rt, ruby.phrase-ladder rt { font-size: 10px; line-height: 1.2; white-space: nowrap; }
+    p:has(ruby.word-ladder), p:has(ruby.phrase-ladder) { line-height: 2.05; }
+    .ladder-text { line-height: 2.05 !important; }
     .breath-line:last-child { margin-bottom: 0; }
     /* 視覺降噪：段落工具列平常低對比淡出 */
     .para-actions-quiet {
@@ -1240,6 +1248,7 @@
     const TR_CACHE_KEY = "readit_tr_cache_v1";
     const TR_CACHE_MAX = 200; // translation/gloss cache entries, oldest evicted
     const NEWCOMER_KEY = "readit_newcomer_v1"; // "all" once the user opts into long posts
+    const REVIEW_QUEUE_KEY = "readit_review_queue_v1"; // words answered wrong, for a LATER quiz session
     let state = {
       workerUrl: DEFAULT_WORKER_URL,
       sheetUrl: "",
@@ -1300,6 +1309,7 @@
       _sentenceSeen: [], // sentence indices actually displayed for the current post
       _postShownAt: 0, // when the current post was first displayed (for honest read counting)
       _recentQuizWords: [], // last quiz words, so the same word is not asked twice in a row
+      reviewQueue: [], // words answered wrong in a past session, asked first next session
       postTapCounts: {},
       recentTapHistory: JSON.parse(localStorage.getItem("readit_tap_hist_v1") || "[]"),
       seenPostIds: JSON.parse(localStorage.getItem("readit_seen_ids_v1") || "[]"),
@@ -1341,7 +1351,19 @@
         const raw = localStorage.getItem(STORAGE_KEY);
         if (raw) {
           const parsed = JSON.parse(raw);
-          if (parsed && typeof parsed === "object") state.vocab = parsed;
+          if (parsed && typeof parsed === "object") {
+            state.vocab = parsed;
+            // One-time repair: meanings saved before the entity fix (e.g.
+            // "治療&#x0D;") are cleaned in place so old data stops failing.
+            let vocabDirty = false;
+            for (const v of Object.values(state.vocab)) {
+              if (v && typeof v.meaning === "string") {
+                const cleaned = cleanMeaning(v.meaning);
+                if (cleaned !== v.meaning) { v.meaning = cleaned; vocabDirty = true; }
+              }
+            }
+            if (vocabDirty) saveStorage();
+          }
         }
         const rawQ = localStorage.getItem(QUOTES_KEY);
         if (rawQ) {
@@ -1410,6 +1432,13 @@
             }
           }
         } catch (e) { state.trCache = {}; }
+        try {
+          const rawRev = localStorage.getItem(REVIEW_QUEUE_KEY);
+          if (rawRev) {
+            const arr = JSON.parse(rawRev);
+            if (Array.isArray(arr)) state.reviewQueue = arr.filter(w => w && w.word).slice(0, 20);
+          }
+        } catch (e) { state.reviewQueue = []; }
         // Bring back pasted articles saved before the last refresh, so a
         // #/post/custom-... deep link still resolves.
         const savedCustoms = loadCustomPosts();
@@ -1435,6 +1464,41 @@
     // (Root fix belongs in the Worker prompt; this is the frontend guardrail.)
     function cleanAiZh(text) {
       return String(text || "").replace(/了了+/g, "了").replace(/啊啊+/g, "啊").replace(/啦啦+/g, "啦");
+    }
+
+    // --- One clean meaning per word (Bug 1 + Bug 7) ---
+    // AI sometimes returns a meaning with a raw HTML entity, e.g.
+    // "治療&#x0D;" (carriage return). Stored verbatim, that string never
+    // equals the "治療" the user taps, so the quiz marks a right answer
+    // wrong AND no option is recognised as the answer (vote % then sum to
+    // only the leftover share). Decode every entity and collapse all
+    // whitespace so "治療&#x0D;", "治療\r" and "治療 " all become "治療".
+    function decodeHtmlEntities(text) {
+      return String(text || "")
+        .replace(/&#x([0-9a-fA-F]+);/g, (_, h) => String.fromCodePoint(parseInt(h, 16)))
+        .replace(/&#(\d+);/g, (_, d) => String.fromCodePoint(parseInt(d, 10)))
+        .replace(/&quot;/g, '"').replace(/&apos;/g, "'").replace(/&#39;/g, "'")
+        .replace(/&lt;/g, "<").replace(/&gt;/g, ">").replace(/&amp;/g, "&")
+        .replace(/&nbsp;/g, " ");
+    }
+    function cleanMeaning(text) {
+      return decodeHtmlEntities(text).replace(/[\s\u00a0]+/g, " ").trim();
+    }
+    // Vote shares that always sum to 100: floor each share, then hand the
+    // leftover points to the largest fractional remainders.
+    function normalizePercents(raw) {
+      const floors = raw.map(v => Math.max(0, Math.floor(v)));
+      let leftover = 100 - floors.reduce((a, b) => a + b, 0);
+      const order = raw.map((v, i) => [v - Math.floor(v), i]).sort((a, b) => b[0] - a[0] || a[1] - b[1]);
+      let k = 0;
+      while (leftover > 0 && order.length > 0) { floors[order[k % order.length][1]] += 1; leftover -= 1; k += 1; }
+      while (leftover < 0) { // safety: never exceed 100
+        const i = order[order.length - 1 - (k % order.length)][1];
+        if (floors[i] > 0) { floors[i] -= 1; leftover += 1; }
+        k += 1;
+        if (k > 1000) break;
+      }
+      return floors;
     }
 
     // --- Pasted (custom) posts: persist so a refresh brings them back ---
@@ -2241,11 +2305,21 @@
       // Protect decimal numbers like 7.2 so the dot does not split
       s = s.replace(/(\d)\.(\d)/g, "$1§DOT§$2");
       const chunks = s.match(/[^.!?]+[.!?]["'”’)\]]*|[^.!?]+$/g) || [];
-      return chunks.map(c => {
+      const restored = chunks.map(c => {
         let t = c.trim();
         marks.forEach(([token, abbr]) => { t = t.split(token).join(abbr); });
         return t.replace(/§DOT§/g, ".");
       }).filter(t => /[A-Za-z]/.test(t));
+      // Safety merge: a chunk ending in a dangling "$7." / "7." whose next
+      // chunk starts with a digit is a decimal that got split anyway
+      // (e.g. text that arrived pre-split from the Worker) — join them.
+      const merged = [];
+      for (const t of restored) {
+        const prev = merged[merged.length - 1];
+        if (prev && /[$€£¥]?\d+\.$/.test(prev) && /^\d/.test(t)) merged[merged.length - 1] = `${prev} ${t}`;
+        else merged.push(t);
+      }
+      return merged;
     }
 
     function getPostSentences(paras) {
@@ -2278,6 +2352,7 @@
     function sentenceStep(delta) {
       const list = state._sentenceList || [];
       if (!list.length) return;
+      state._sentenceLadderForceKey = null; // force applies to one sentence only
       if (state._sentenceDone) {
         if (delta < 0) { state._sentenceDone = false; state.sentenceIdx = list.length - 1; renderPost(); }
         return;
@@ -2375,6 +2450,12 @@
       // Voice works if the browser has a native voice OR the Worker can speak.
       const voiceOk = hasNativeVoice() || Boolean(state.workerUrl);
       const isLast = idx === list.length - 1;
+      const sentWordCount = (sentence.match(/[A-Za-z]+(?:'[A-Za-z]+)?/g) || []).length;
+      // Short, simple sentences (<=6 words) do NOT auto-run the ladder:
+      // waiting seconds for "What do you think?" is pure friction.
+      const ladderTooShort = sentWordCount <= 6;
+      const ladderForceKey = `${post.id}::${idx}::short`;
+      const ladderForced = state._sentenceLadderForceKey === ladderForceKey;
       const ladderKey = sentenceLadderKey(post.id, idx, sentence);
       const ladderOh = state.onionHints[ladderKey];
       const ladderUsable = sentenceLadderUsable(ladderOh, sentence);
@@ -2388,8 +2469,10 @@
       const ladderActive = state.sentenceLadderOn && ladderUsable && (ladderHighlighted || ladderGlossMatched);
       const ladderIncomplete = state.sentenceLadderOn && ladderUsable && !ladderActive;
       // Ladder is already on for this post: fetch this sentence's ladder on
-      // demand (deferred so we never re-render from inside a render).
-      if (state.sentenceLadderOn && !ladderUsable && !ladderLoading && !ladderFailed && state.workerUrl) {
+      // demand (deferred so we never re-render from inside a render) —
+      // unless the sentence is too short to be worth it, or the user
+      // already asked to force it.
+      if (state.sentenceLadderOn && !ladderUsable && !ladderLoading && !ladderFailed && state.workerUrl && (!ladderTooShort || ladderForced)) {
         setTimeout(() => { ensureSentenceLadder(post, sentence, idx); }, 0);
       }
       const sentenceHtml = ladderActive ? renderParagraphWithSkeleton(sentence, ladderOh) : renderInteractiveText(sentence);
@@ -2397,7 +2480,9 @@
       // Ladder legend as if/else (not a nested ternary): loading shows elapsed
       // time + cancel, failure shows the reason + retry, cancel shows re-ladder.
       let ladderLegend = "";
-      if (ladderActive && ladderHighlighted) {
+      if (ladderTooShort && state.sentenceLadderOn && !ladderUsable && !ladderLoading && !ladderFailed && !ladderForced) {
+        ladderLegend = `<p class="mt-2 text-xs text-slate-500 bg-slate-50 px-3 py-1.5 rounded-lg">🪜 這句只有 ${sentWordCount} 個字，很簡單，不用搭梯子。<button type="button" id="btn-sentence-ladder-force" class="ml-1 px-2 py-0.5 rounded bg-white border border-slate-300 text-[11px] font-bold text-slate-600">還是要看梯子</button></p>`;
+      } else if (ladderActive && ladderHighlighted) {
         ladderLegend = `<div class="mt-2 rounded-xl bg-amber-50/75 border border-amber-200/80 px-3 py-1.5 text-xs flex items-center gap-2 flex-wrap">
             <span class="px-1.5 py-0.5 rounded border-2 border-sky-600 bg-sky-50 text-sky-800 font-bold">藍框＝主詞</span>
             <span class="px-1.5 py-0.5 rounded border-2 border-orange-600 bg-orange-50 text-orange-800 font-bold">橘框＝動詞</span>
@@ -2419,7 +2504,7 @@
           <span class="text-[11px] font-bold px-2 py-0.5 rounded-full bg-indigo-600 text-white">📖 逐句閱讀</span>
           <span class="text-xs font-semibold text-slate-500">第 ${idx + 1} / ${list.length} 句</span>
         </div>
-        <p class="text-[19px] leading-relaxed text-slate-900 font-medium break-words">${sentenceHtml}</p>
+        <p class="text-[19px] leading-relaxed text-slate-900 font-medium break-words ${ladderActive ? "ladder-text" : ""}">${sentenceHtml}</p>
         ${ladderLegend}
         <div id="sentence-zh-box" class="${cachedZh ? "" : "hidden"} mt-1 text-sm text-slate-600 bg-white px-3 py-2 rounded-lg border-l-2 border-indigo-400">${cachedZh || ""}</div>
         <div class="flex items-center gap-2 flex-wrap">
@@ -2431,6 +2516,10 @@
         </div>
         <p class="text-[11px] text-slate-400">點英文單字可以查意思 · 左右滑也能換句</p>
       </div>`;
+      document.getElementById("btn-sentence-ladder-force")?.addEventListener("click", () => {
+        state._sentenceLadderForceKey = ladderForceKey;
+        ensureSentenceLadder(post, sentence, idx);
+      });
       document.getElementById("btn-sentence-prev")?.addEventListener("click", () => sentenceStep(-1));
       document.getElementById("btn-sentence-next")?.addEventListener("click", () => sentenceStep(1));
       document.getElementById("btn-sentence-speak")?.addEventListener("click", (ev) => { speakOrServer(sentence, ev.currentTarget); });
@@ -3278,9 +3367,18 @@
               ).join("")}</div>`
             : "";
           const cOh = state.onionHints[key];
+          const cLadderTask = state.ladderTask[key];
           const cSlangBar = (rev >= 1 && cOh && cOh.skeletonZh)
             ? `<p class="mt-1.5 text-[11px] text-amber-800 bg-amber-50/80 px-2.5 py-1 rounded border border-amber-200/80">💬 ${cOh.skeletonZh}</p>`
-            : (rev === 1 && !cOh && !hasIdioms ? `<p class="mt-1 text-[11px] text-amber-700">💬 正在拆解鄉民縮寫與黑話…</p>` : "");
+            : (rev === 1 && !cOh && !hasIdioms
+              ? (cLadderTask && cLadderTask.status === "loading"
+                  ? `<p class="mt-1 text-[11px] text-amber-700">💬 正在拆解鄉民縮寫與黑話… <span data-ai-elapsed="ladder:${key}">1s</span> <button type="button" data-ai-cancel="ladder:${key}" class="ml-1 px-2 py-0.5 rounded bg-white border border-slate-300 text-[11px] font-bold text-slate-600">✕ 取消</button></p>`
+                  : cLadderTask && cLadderTask.status === "error"
+                  ? `<p class="mt-1 text-[11px] text-amber-700">💬 拆黑話失敗（${cLadderTask.timedOut ? "等太久了，超過 15 秒" : "連線失敗"}）。<button type="button" data-ai-retry="ladder:${key}" data-en="${c.en.replace(/"/g, "&quot;")}" data-mode="comment" class="ml-1 px-2 py-0.5 rounded bg-amber-600 text-white text-[11px] font-bold">重試</button></p>`
+                  : cLadderTask && cLadderTask.status === "cancelled"
+                  ? `<p class="mt-1 text-[11px] text-amber-700">💬 已取消拆黑話。<button type="button" data-ai-retry="ladder:${key}" data-en="${c.en.replace(/"/g, "&quot;")}" data-mode="comment" class="ml-1 px-2 py-0.5 rounded bg-amber-600 text-white text-[11px] font-bold">重拆</button></p>`
+                  : `<p class="mt-1 text-[11px] text-amber-700">💬 正在拆解鄉民縮寫與黑話…</p>`)
+              : "");
           const cachedZh = c.zh || state.paraTranslations[key] || "";
           const cParaTask = state.paraTask[key];
           const zhHtml = (rev >= 2)
@@ -3451,9 +3549,9 @@
               .slice(0, 3)
               .map(item => `${item[0]}：${(item[1] || []).slice(0, 3).join("、")}`)
               .join(" ｜ ");
-            if (dictText) { trCacheSet(cacheKind, text, dictText, posList || "vocab"); return { pos: posList || "vocab", zh: dictText }; }
+            if (dictText) { const cleanDict = cleanMeaning(dictText); trCacheSet(cacheKind, text, cleanDict, posList || "vocab"); return { pos: posList || "vocab", zh: cleanDict }; }
           }
-          const zh = (gData?.[0] || []).map(item => item[0]).join("").trim();
+          const zh = cleanMeaning((gData?.[0] || []).map(item => item[0]).join(""));
           if (zh) { trCacheSet(cacheKind, text, zh, "vocab"); return { pos: "vocab", zh }; }
         }
       } catch (e) { if (signal && signal.aborted) throw e; }
@@ -3481,7 +3579,7 @@
             if (mmText && !mmText.includes("QUERY LENGTH LIMIT")) parts.push(mmText);
           }
         }
-        if (parts.length > 0) { const zh = parts.join(" "); trCacheSet(cacheKind, text, zh, "vocab"); return { pos: "vocab", zh }; }
+        if (parts.length > 0) { const zh = cleanMeaning(parts.join(" ")); trCacheSet(cacheKind, text, zh, "vocab"); return { pos: "vocab", zh }; }
       } catch (e) { if (signal && signal.aborted) throw e; }
 
       // 3. Worker fallback
@@ -3494,8 +3592,9 @@
           if (res.ok) {
             const data = await res.json();
             if (data && data.zh && !data.zh.includes("暫時無法")) {
-              trCacheSet(cacheKind, text, data.zh, data.pos || "vocab");
-              return { pos: data.pos || "vocab", zh: data.zh };
+              const cleanWorkerZh = cleanMeaning(data.zh);
+              trCacheSet(cacheKind, text, cleanWorkerZh, data.pos || "vocab");
+              return { pos: data.pos || "vocab", zh: cleanWorkerZh };
             }
           }
         } catch (e) { if (signal && signal.aborted) throw e; }
@@ -3575,14 +3674,16 @@
     function extractSingleSentence(text, word) {
       const clean = String(text || "").replace(/\s+/g, " ").trim();
       if (!clean) return "";
-      const chunks = clean.match(/[^.!?\n]+(?:[.!?]+["'\])]*)?/g) || [clean];
+      const protectedText = clean.replace(/(\d)\.(\d)/g, "$1§DOT§$2");
+      const chunks = protectedText.match(/[^.!?\n]+(?:[.!?]+["'\])]*)?/g) || [protectedText];
+      const restoredChunks = chunks.map(c => c.replace(/§DOT§/g, "."));
       let picked = "";
       if (word) {
         const escaped = word.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
         const re = new RegExp(`\\b${escaped}\\b`, "i");
-        picked = chunks.find(c => re.test(c)) || chunks[0];
+        picked = restoredChunks.find(c => re.test(c)) || restoredChunks[0];
       } else {
-        picked = chunks[0];
+        picked = restoredChunks[0];
       }
       picked = picked.trim();
       if (picked.length > 180) {
@@ -3602,8 +3703,7 @@
           const wc0 = countEnglishWords([p.title || "", full].join(" "));
           return { ...p, chill: wc0 <= SHORT_WORD_LIMIT || !!p.image };
         }
-        const sents = (full.match(/[^.!?\n]+(?:[.!?]+["'\])]*)?/g) || [full])
-          .map(s => s.trim())
+        const sents = splitSentences(full)
           .filter(s => s.length >= 12 && !/^(read more|click here|subscribe|photo by)/i.test(s));
         const kept = [];
         let totalLen = 0;
@@ -3660,7 +3760,7 @@
           word: lower,
           level: 1,
           pos: dictHit ? dictHit.pos : "vocab",
-          meaning: dictHit ? dictHit.zh : "🔍 翻譯中…",
+          meaning: dictHit ? cleanMeaning(dictHit.zh) : "🔍 翻譯中…",
           sentence: shortSent || "",
           updatedAt: Date.now()
         };
@@ -3704,7 +3804,7 @@
           const result = await fastTranslate(lower, lower, ctxSentence, task.ctrl.signal);
           if (result) {
             entry.pos = result.pos || entry.pos;
-            entry.meaning = result.zh;
+            entry.meaning = cleanMeaning(result.zh);
           } else if (entry.meaning.includes("查詢") || entry.meaning.includes("翻譯中")) {
             entry.meaning = "暫時無法取得翻譯（請檢查網路）";
           }
@@ -3715,19 +3815,25 @@
 
           // Track 2: contextual meaning from the Worker (cached per word+sentence)
           const lkCached = state.workerUrl && ctxSentence ? trCacheGet(`lk:${lower}`, ctxSentence) : null;
-          if (lkCached) {
-            entry.meaning = `✨ ${lkCached.zh}`;
+          const hasRealMeaning = isValidMeaning(entry.meaning) && !String(entry.meaning).startsWith("✨");
+          if (lkCached && !hasRealMeaning) {
+            entry.meaning = `✨ ${cleanMeaning(lkCached.zh)}`;
             saveStorage();
             if (state.selectedWord === lower) renderLookupSheet(displayWord || entry.word, entry);
-          } else if (state.workerUrl && ctxSentence) {
+          } else if (state.workerUrl && ctxSentence && !hasRealMeaning) {
             try {
               const wRes = await fetchWithTimeout(`${state.workerUrl}/lookup?word=${encodeURIComponent(lower)}&sentence=${encodeURIComponent(ctxSentence)}`, { signal: task.ctrl.signal }, 7500);
               if (wRes.ok) {
                 const wData = await wRes.json();
                 if (wData && wData.zh) {
-                  trCacheSet(`lk:${lower}`, ctxSentence, wData.zh, wData.pos || entry.pos);
+                  trCacheSet(`lk:${lower}`, ctxSentence, cleanMeaning(wData.zh), wData.pos || entry.pos);
                   entry.pos = wData.pos || entry.pos;
-                  entry.meaning = wData.note ? `✨ ${wData.zh}（${wData.note}）` : `✨ ${wData.zh}`;
+                  // First-seen wins: only adopt the contextual meaning when
+                  // this word has no real meaning yet; never overwrite the
+                  // meaning the user already saw (拍賣 vs 競拍會).
+                  if (!isValidMeaning(entry.meaning) || String(entry.meaning).startsWith("✨")) {
+                    entry.meaning = wData.note ? `✨ ${cleanMeaning(wData.zh)}（${cleanMeaning(wData.note)}）` : `✨ ${cleanMeaning(wData.zh)}`;
+                  }
                   saveStorage();
                   if (state.selectedWord === lower) {
                     renderLookupSheet(displayWord || entry.word, entry);
@@ -3757,7 +3863,7 @@
     function renderLookupSheet(displayWord, entry) {
       document.getElementById("lookup-word").textContent = displayWord;
       document.getElementById("lookup-pos").textContent = entry.pos;
-      document.getElementById("lookup-meaning").textContent = entry.meaning;
+      document.getElementById("lookup-meaning").textContent = cleanMeaning(entry.meaning);
       // While a lookup is waiting: elapsed time + cancel. On timeout: retry.
       const aiActions = document.getElementById("lookup-ai-actions");
       if (aiActions) {
@@ -3911,10 +4017,15 @@
 
       // Never quiz the same word twice in a row: skip recently asked words.
       const fresh = candidates.filter(c => !state._recentQuizWords.includes(c.word));
-      const pool = fresh.length > 0 ? fresh : candidates;
-      const target = pool[Math.floor(Math.random() * pool.length)];
+      // If every word was asked recently, at least never repeat the word
+      // asked JUST before (the old fallback reused the whole pool, which is
+      // how therapy showed up 3 times in one 5-question session).
+      const lastAsked = state._recentQuizWords[state._recentQuizWords.length - 1];
+      const pool = fresh.length > 0 ? fresh : candidates.filter(c => c.word !== lastAsked);
+      const pickPool = pool.length > 0 ? pool : candidates;
+      const target = pickPool[Math.floor(Math.random() * pickPool.length)];
       state._recentQuizWords.push(target.word);
-      if (state._recentQuizWords.length > 3) state._recentQuizWords = state._recentQuizWords.slice(-3);
+      if (state._recentQuizWords.length > 5) state._recentQuizWords = state._recentQuizWords.slice(-5);
       const shortSent = extractSingleSentence(target.sentence, target.word);
       const regex = new RegExp(`\\b${target.word}\\b`, "i");
       if (!regex.test(shortSent)) return false;
@@ -3949,18 +4060,19 @@
           `<mark class="bg-indigo-100 text-indigo-900 font-bold px-1.5 py-0.5 rounded">${m}</mark>`
         );
 
+        const cleanTargetMeaning = cleanMeaning(target.meaning);
         const userMeanings = Object.values(state.vocab)
-          .filter(v => v.word !== target.word && isValidMeaning(v.meaning) && v.meaning !== target.meaning)
-          .map(v => v.meaning);
+          .filter(v => v.word !== target.word && isValidMeaning(v.meaning) && cleanMeaning(v.meaning) !== cleanTargetMeaning)
+          .map(v => cleanMeaning(v.meaning));
         const dictMeanings = Object.entries(MINI_DICT)
-          .filter(([w, d]) => w !== target.word && d.zh !== target.meaning)
-          .map(([, d]) => d.zh);
+          .filter(([w, d]) => w !== target.word && cleanMeaning(d.zh) !== cleanTargetMeaning)
+          .map(([, d]) => cleanMeaning(d.zh));
         const pool = [...new Set([...userMeanings, ...dictMeanings])];
         const distractors = pool.sort(() => 0.5 - Math.random()).slice(0, 2);
-        const options = [target.meaning, ...distractors].sort(() => 0.5 - Math.random());
+        const options = [cleanTargetMeaning, ...distractors].sort(() => 0.5 - Math.random());
 
         optContainer.innerHTML = options.map(opt =>
-          `<button type="button" class="quiz-opt relative w-full overflow-hidden py-2.5 px-3.5 rounded-xl border border-slate-200 text-left text-xs sm:text-sm font-semibold text-slate-700 hover:border-indigo-300 transition flex items-center justify-between gap-2" data-opt="${opt.replace(/"/g, "&quot;")}" data-ans="${target.meaning.replace(/"/g, "&quot;")}" data-word="${target.word}" data-mode="en2zh">
+          `<button type="button" class="quiz-opt relative w-full overflow-hidden py-2.5 px-3.5 rounded-xl border border-slate-200 text-left text-xs sm:text-sm font-semibold text-slate-700 hover:border-indigo-300 transition flex items-center justify-between gap-2" data-opt="${opt.replace(/"/g, "&quot;")}" data-ans="${cleanTargetMeaning.replace(/"/g, "&quot;")}" data-word="${target.word}" data-mode="en2zh">
             <span class="poll-bar absolute inset-y-0 left-0 bg-indigo-100/70 transition-all duration-500" style="width: 0%"></span>
             <span class="relative z-10">${opt}</span>
             <span class="poll-pct relative z-10 text-xs font-bold text-slate-500 hidden"></span>
@@ -4136,7 +4248,7 @@
       const totalWords = rp.reduce((acc, item) => acc + (item.wordCount || 0), 0);
       const titleEl = document.getElementById("round-summary-title");
       const verbsEl = document.getElementById("round-summary-verbs");
-      if (titleEl) titleEl.textContent = `剛剛順順讀完 ${totalWords} 個英文字！`;
+      if (titleEl) titleEl.textContent = `這輪認真讀完 ${rp.length} 篇、${totalWords} 個英文字！`;
       const subEl = document.getElementById("round-summary-sub");
       if (subEl) {
         subEl.textContent = state.tasteProfile.clapbackWins > 0
@@ -4177,13 +4289,18 @@
         try { localStorage.setItem("readit_tap_hist_v1", JSON.stringify(state.recentTapHistory)); } catch (e) {}
 
         const wc = countEnglishWords([prevPost.title, ...(prevPost.paragraphs || []).map(p => p.en)].join(" "));
+        // A post joins the round ONLY if it was actually engaged with
+        // (finished in sentence mode, tapped a word, or on screen >=10s).
+        // Merely swiping past used to count as "read": 2 properly-read
+        // posts showed up as "本輪 5/5 · 讀完 146 個字".
+        const wasEngaged = currentPostWasEngaged(prevPost);
         if (prevPost.id === state.skipRoundCountId) {
           // This post was already counted in the round that just ended:
           // start a fresh round instead of counting it again (this is
           // how round 2 used to open on "本輪 2/5").
           state.roundPosts = [];
           state.skipRoundCountId = null;
-        } else if (!state.roundPosts.some(r => r.id === prevPost.id)) {
+        } else if (wasEngaged && !state.roundPosts.some(r => r.id === prevPost.id)) {
           state.roundPosts.push({
             id: prevPost.id,
             title: prevPost.title,
@@ -4195,8 +4312,7 @@
       }
 
       // Read credit is earned, not granted by swiping past: an untouched
-      // post adds no words and no daily-goal count. (Round-visit counting
-      // above is separate and stays as-is.)
+      // post adds no words and no daily-goal count.
       if (currentPostWasEngaged(prevPost)) processCurrentPostCompletion();
 
       if (!skipRoundModal && state.roundPosts.length >= 5) {
@@ -4251,13 +4367,26 @@
       const pool = Object.values(state.vocab).filter(v => (v.level === 1 || v.level === 2) && isValidMeaning(v.meaning));
       const allValid = pool.length > 0 ? pool : Object.values(state.vocab).filter(v => isValidMeaning(v.meaning));
       if (allValid.length === 0) return null;
-      const withSent = allValid.filter(v => v.sentence && new RegExp(`\\b${v.word.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}\\b`, "i").test(v.sentence));
+      // Review first: words answered wrong in a PAST session are asked
+      // before fresh words — but only once per session, and never twice
+      // in a row (the dedup below still applies).
+      const reviewWords = (state.reviewQueue || []).map(r => r.word).filter(w => allValid.some(v => v.word === w));
+      const reviewPool = reviewWords.length > 0 ? allValid.filter(v => reviewWords.includes(v.word)) : null;
+      const withSentBase = reviewPool || allValid;
+      const withSent = withSentBase.filter(v => v.sentence && new RegExp(`\\b${v.word.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}\\b`, "i").test(v.sentence));
       // Same no-repeat rule as the in-feed quiz: skip recently asked words.
-      const freshBase = (withSent.length > 0 ? withSent : allValid).filter(v => !state._recentQuizWords.includes(v.word));
-      const pickFrom = freshBase.length > 0 ? freshBase : (withSent.length > 0 ? withSent : allValid);
+      const freshBase = (withSent.length > 0 ? withSent : withSentBase).filter(v => !state._recentQuizWords.includes(v.word));
+      const basePool = withSent.length > 0 ? withSent : withSentBase;
+      const lastAsked = state._recentQuizWords[state._recentQuizWords.length - 1];
+      const noRepeatLast = basePool.filter(v => v.word !== lastAsked);
+      const pickFrom = freshBase.length > 0 ? freshBase : (noRepeatLast.length > 0 ? noRepeatLast : basePool);
       const target = pickFrom[Math.floor(Math.random() * pickFrom.length)];
       state._recentQuizWords.push(target.word);
-      if (state._recentQuizWords.length > 3) state._recentQuizWords = state._recentQuizWords.slice(-3);
+      if (state._recentQuizWords.length > 5) state._recentQuizWords = state._recentQuizWords.slice(-5);
+      if (Array.isArray(state.reviewQueue) && state.reviewQueue.some(r => r.word === target.word)) {
+        state.reviewQueue = state.reviewQueue.filter(r => r.word !== target.word);
+        try { localStorage.setItem(REVIEW_QUEUE_KEY, JSON.stringify(state.reviewQueue)); } catch (e) {}
+      }
       const hasSent = target.sentence && new RegExp(`\\b${target.word.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}\\b`, "i").test(target.sentence);
       const mode = (hasSent && Math.random() < 0.65) ? "cloze" : "en2zh";
       const safeRe = new RegExp(`\\b${target.word.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}\\b`, "i");
@@ -4273,13 +4402,13 @@
           .filter(w => w !== target.word).sort(() => 0.5 - Math.random()).slice(0, 3);
         options = [target.word, ...distractors].sort(() => 0.5 - Math.random());
       } else {
-        answer = target.meaning;
+        answer = cleanMeaning(target.meaning);
         promptHtml = shortSent
           ? shortSent.replace(safeRe, m => `<mark class="bg-amber-100 text-amber-900 font-bold px-1.5 py-0.5 rounded">${m}</mark>`)
           : `單字 <mark class="bg-amber-100 text-amber-900 font-bold px-1.5 py-0.5 rounded">${target.word}</mark> 的意思最接近哪一個？`;
-        const dPool = [...new Set([...Object.values(state.vocab).filter(v => v.word !== target.word && isValidMeaning(v.meaning)).map(v => v.meaning), ...Object.values(MINI_DICT).map(d => d.zh)])]
-          .filter(m => m !== target.meaning).sort(() => 0.5 - Math.random()).slice(0, 3);
-        options = [target.meaning, ...dPool].sort(() => 0.5 - Math.random());
+        const dPool = [...new Set([...Object.values(state.vocab).filter(v => v.word !== target.word && isValidMeaning(v.meaning)).map(v => cleanMeaning(v.meaning)), ...Object.values(MINI_DICT).map(d => cleanMeaning(d.zh))])]
+          .filter(m => m && m !== answer).sort(() => 0.5 - Math.random()).slice(0, 3);
+        options = [answer, ...dPool].sort(() => 0.5 - Math.random());
       }
       // Graduation notice, shown with the question (before the answer):
       // a Lv.2 word graduates to the Lv.3 hall of fame on a correct answer.
@@ -4295,7 +4424,9 @@
       if (pool.length === 0) return;
       const kinds = ["paraphrase", "vibe"];
       for (const kind of kinds) {
-        const w = pool[Math.floor(Math.random() * pool.length)];
+        const queuedWords = (state.pollSession.aiQueue || []).map(q => q.target && q.target.word);
+        const freshPool = pool.filter(w => !state._recentQuizWords.includes(w.word) && !queuedWords.includes(w.word));
+        const w = (freshPool.length > 0 ? freshPool : pool)[Math.floor(Math.random() * (freshPool.length > 0 ? freshPool.length : pool.length))];
         try {
           const res = await fetchWithTimeout(`${state.workerUrl}/comp-quiz`, {
             method: "POST",
@@ -4329,8 +4460,50 @@
     }
 
     function startModalPoll() {
-      state.pollSession = { active: true, qIdx: 0, total: 5, correct: 0, combo: 0, maxCombo: 0, graduated: 0, current: buildModalPollQuestion(), answered: false, aiQueue: [] };
+      state.pollSession = { active: true, qIdx: 0, total: 5, correct: 0, combo: 0, maxCombo: 0, graduated: 0, wrong: [], current: buildModalPollQuestion(), answered: false, aiQueue: [] };
       prefetchCompQuizzes();
+      renderVocabList();
+    }
+
+    // Tab 6: Sentence Word-Tile Puzzle — check with feedback.
+    // The old code only judged when ALL tiles were placed, so placing
+    // every tile you could see while one word ("daily") was still in the
+    // pool left the screen silent. Now there is an explicit 檢查 button,
+    // and a missing word is named instead of silently doing nothing.
+    function checkPuzzle(showAnswer = false) {
+      const pz = state.puzzleSession;
+      if (!pz.tokens.length || pz.solved) return;
+      if (showAnswer) {
+        pz.showAnswer = true;
+        renderVocabList();
+        return;
+      }
+      const total = pz.tokens.length;
+      const placed = pz.picked.length;
+      if (placed < total) {
+        showToast(`🧩 還少 ${total - placed} 個字（這句共有 ${total} 個字），下面還有積木沒用`);
+        pz.missingCount = total - placed;
+        renderVocabList();
+        return;
+      }
+      const target = pz.tokens.map(x => x.toLowerCase());
+      const built = pz.picked.map(x => x.word.toLowerCase());
+      let firstWrong = -1;
+      for (let i = 0; i < total; i++) {
+        if (built[i] !== target[i]) { firstWrong = i; break; }
+      }
+      if (firstWrong === -1) {
+        pz.solved = true;
+        pz.missingCount = 0;
+        playSfx("levelup");
+        burstConfetti();
+        feedPet(2, "🧩 語感拼圖完美通關！+2 零食");
+        speakText(pz.sentence, 0.95);
+        renderVocabList();
+        return;
+      }
+      pz.firstWrong = firstWrong;
+      showToast(`🧩 第 ${firstWrong + 1} 個字不太對，點它可以退回調整`);
       renderVocabList();
     }
 
@@ -4358,7 +4531,7 @@
       const pick = src[Math.floor(Math.random() * src.length)];
       const tokens = pick.en.replace(/[^\w\s'-]/g, "").trim().split(/\s+/).filter(Boolean);
       const pool = tokens.map((word, idx) => ({ id: idx, word, used: false })).sort(() => 0.5 - Math.random());
-      state.puzzleSession = { sentence: pick.en, zh: pick.zh, tokens, picked: [], pool, solved: false };
+      state.puzzleSession = { sentence: pick.en, zh: pick.zh, tokens, picked: [], pool, solved: false, missingCount: 0, firstWrong: -1, showAnswer: false };
       renderVocabList();
     }
 
@@ -4386,11 +4559,25 @@
           return;
         }
         if (ps.qIdx >= ps.total) {
+          // Save the wrong words for a LATER session (not this one).
+          const wrongList = Array.isArray(ps.wrong) ? ps.wrong : [];
+          if (wrongList.length > 0) {
+            const have = new Set((state.reviewQueue || []).map(r => r.word));
+            wrongList.forEach(w => { if (!have.has(w.word)) { state.reviewQueue.push({ word: w.word, meaning: w.meaning }); have.add(w.word); } });
+            state.reviewQueue = state.reviewQueue.slice(-20);
+            try { localStorage.setItem(REVIEW_QUEUE_KEY, JSON.stringify(state.reviewQueue)); } catch (e) {}
+          }
           listEl.innerHTML = `
             <div class="rounded-2xl border border-indigo-200 bg-indigo-50/60 p-5 text-center space-y-3">
               <div class="text-3xl">🏆</div>
               <h3 class="text-base font-bold text-slate-900">30 秒投票快閃局完成！</h3>
               <p class="text-xs text-slate-600">本局答對 <b>${ps.correct} / ${ps.total}</b> 題 · 最高 <b>🔥 ${ps.maxCombo} 連擊</b> · 畢業收服 <b>${ps.graduated}</b> 字</p>
+              ${wrongList.length > 0 ? `
+              <div class="text-left rounded-xl bg-white border border-rose-200 px-3 py-2.5 space-y-1.5">
+                <p class="text-xs font-bold text-rose-700">❌ 這次答錯的 ${wrongList.length} 個字，已經放進複習清單：</p>
+                ${wrongList.map(w => `<p class="text-xs text-slate-700"><b>${w.word}</b> ＝ ${w.meaning}</p>`).join("")}
+                <p class="text-[11px] text-slate-500">下次開測驗會先考它們，不會馬上重複考。</p>
+              </div>` : `<p class="text-xs font-bold text-emerald-700">🎉 全部答對！沒有需要複習的字。</p>`}
               <button type="button" id="btn-poll-restart" class="px-4 py-2 rounded-xl bg-indigo-600 text-white text-xs font-semibold hover:bg-indigo-700 transition">🗳️ 再來一局</button>
             </div>`;
           return;
@@ -4438,6 +4625,7 @@
               <span class="font-bold text-indigo-700">🧩 語感拼拼圖</span>
               <div class="flex items-center gap-1.5">
                 <button type="button" id="btn-pz-listen" class="px-2.5 py-1 rounded-lg bg-indigo-50 text-indigo-700 font-semibold">🔊 聽提示</button>
+                <button type="button" id="btn-pz-check" class="px-2.5 py-1 rounded-lg bg-indigo-600 text-white font-semibold">✅ 檢查答案</button>
                 <button type="button" id="btn-pz-new" class="px-2.5 py-1 rounded-lg bg-slate-100 text-slate-600 font-medium">換一句</button>
               </div>
             </div>
@@ -4445,13 +4633,20 @@
             <div id="pz-answer-zone" class="min-h-[54px] p-2.5 rounded-xl border-2 border-dashed ${pz.solved ? "border-emerald-400 bg-emerald-50/60" : "border-slate-200 bg-slate-50/70"} flex flex-wrap gap-1.5 items-center">
               ${pz.picked.length === 0
                 ? `<span class="text-xs text-slate-400">點下方單字積木拼回原句…</span>`
-                : pz.picked.map((item, idx) => `<button type="button" class="pz-remove px-2.5 py-1 rounded-lg bg-indigo-600 text-white text-xs font-semibold shadow-xs" data-pidx="${idx}">${item.word}</button>`).join("")}
+                : pz.picked.map((item, idx) => `<button type="button" class="pz-remove px-2.5 py-1 rounded-lg ${pz.firstWrong === idx ? "bg-rose-500 ring-2 ring-rose-300" : "bg-indigo-600"} text-white text-xs font-semibold shadow-xs" data-pidx="${idx}">${item.word}</button>`).join("")}
+              ${(pz.missingCount > 0 && !pz.solved) ? Array.from({ length: pz.missingCount }).map(() => `<span class="px-2.5 py-1 rounded-lg border-2 border-dashed border-amber-400 bg-amber-50 text-amber-700 text-xs font-bold">？</span>`).join("") : ""}
             </div>
+            ${pz.showAnswer ? `<p class="text-xs text-slate-600 bg-slate-50 px-3 py-2 rounded-lg">👀 正確句子：<b class="text-slate-800">${pz.sentence}</b></p>` : ""}
             <div class="flex flex-wrap gap-1.5">
               ${pz.pool.map(item => `
                 <button type="button" class="pz-pick px-2.5 py-1.5 rounded-lg border text-xs font-semibold transition ${item.used ? "opacity-30 pointer-events-none bg-slate-100 border-slate-200 text-slate-400" : "bg-white border-slate-300 text-slate-800 hover:border-indigo-400 hover:bg-indigo-50"}" data-id="${item.id}">${item.word}</button>
               `).join("")}
             </div>
+            ${pz.firstWrong >= 0 && !pz.solved ? `
+              <div class="pt-1 flex items-center justify-between gap-2">
+                <span class="text-xs font-bold text-rose-600">第 ${pz.firstWrong + 1} 個字不太對，點它可以退回調整</span>
+                <button type="button" id="btn-pz-show-answer" class="px-3 py-1 rounded-lg bg-white border border-slate-300 text-xs font-semibold text-slate-600">👀 看正確句子</button>
+              </div>` : ""}
             ${pz.solved ? `
               <div class="pt-1 flex items-center justify-between gap-2">
                 <span class="text-xs font-bold text-emerald-700">🎉 拼對了！Mochi 獲得 +2 零食</span>
@@ -4489,7 +4684,7 @@
           <div class="min-w-0">
             <div class="flex items-center gap-2">
               <span class="font-bold text-slate-900 text-sm">${v.word}</span>
-              <span class="text-[11px] text-slate-500">${v.meaning}</span>
+              <span class="text-[11px] text-slate-500">${cleanMeaning(v.meaning)}</span>
             </div>
             ${v.sentence ? `<p class="text-xs text-slate-500 mt-1 line-clamp-2">${v.sentence}</p>` : ""}
           </div>
@@ -4737,14 +4932,16 @@
         const metaEl = document.getElementById("quiz-votes-meta");
         fb.classList.remove("hidden");
 
-        if (chosen === ans) {
+        if (cleanMeaning(chosen) === cleanMeaning(ans)) {
           const allBtns = [...document.querySelectorAll("#quiz-options .quiz-opt")];
           const winPct = 76 + Math.floor(Math.random() * 14);
-          let rem = 100 - winPct;
+          // Shares always sum to 100 (the old ad-hoc split silently dropped
+          // the winner's share when no button matched the stored answer).
+          const rawShares = allBtns.map(btn => cleanMeaning(btn.dataset.opt) === cleanMeaning(ans) ? winPct : (100 - winPct) / Math.max(1, allBtns.length - 1));
+          const pcts = normalizePercents(rawShares);
           allBtns.forEach((btn, i) => {
-            const isAns = btn.dataset.opt === ans;
-            const pct = isAns ? winPct : (i === allBtns.length - 1 ? rem : Math.floor(rem / 2));
-            if (!isAns) rem -= pct;
+            const isAns = cleanMeaning(btn.dataset.opt) === cleanMeaning(ans);
+            const pct = pcts[i];
             const bar = btn.querySelector(".poll-bar");
             const pctEl = btn.querySelector(".poll-pct");
             if (bar) {
@@ -4814,7 +5011,7 @@
         if (state.vocab[w]) {
           fastTranslate(w, w, state.vocab[w].sentence || "").then(res => {
             if (res && res.zh) {
-              state.vocab[w].meaning = res.zh;
+              state.vocab[w].meaning = cleanMeaning(res.zh);
               saveStorage();
               renderVocabList();
               showToast(`✅ 已重新補上「${w}」的解釋`);
@@ -4896,14 +5093,14 @@
         const btn = e.target.closest(".mpoll-opt");
         const chosen = btn.dataset.opt;
         const q = ps.current;
-        const isCorrect = chosen === q.answer;
+        const isCorrect = cleanMeaning(chosen) === cleanMeaning(q.answer);
         const allBtns = [...document.querySelectorAll("#mpoll-opts .mpoll-opt")];
         const winPct = 72 + Math.floor(Math.random() * 18);
-        let rem = 100 - winPct;
+        const rawShares = allBtns.map(b => cleanMeaning(b.dataset.opt) === cleanMeaning(q.answer) ? winPct : (100 - winPct) / Math.max(1, allBtns.length - 1));
+        const pcts = normalizePercents(rawShares);
         allBtns.forEach((b, i) => {
-          const isAns = b.dataset.opt === q.answer;
-          const pct = isAns ? winPct : (i === allBtns.length - 1 ? rem : Math.floor(rem / Math.max(1, allBtns.length - 1 - i)));
-          if (!isAns) rem -= pct;
+          const isAns = cleanMeaning(b.dataset.opt) === cleanMeaning(q.answer);
+          const pct = pcts[i];
           const bar = b.querySelector(".poll-bar");
           const pctEl = b.querySelector(".poll-pct");
           if (bar) {
@@ -4925,8 +5122,8 @@
         if (foot) foot.classList.remove("hidden");
         if (zhBox && wordZhEl) {
           wordZhEl.textContent = q.explain
-            ? `💡 ${q.target.word}（${q.target.meaning}）· ${q.explain}`
-            : `💡 ${q.target.word} ＝ ${q.target.meaning}`;
+            ? `💡 ${q.target.word}（${cleanMeaning(q.target.meaning)}）· ${cleanMeaning(q.explain)}`
+            : `💡 ${q.target.word} ＝ ${cleanMeaning(q.target.meaning)}`;
           zhBox.classList.remove("hidden");
           if (q.sentence && sentZhEl) {
             sentZhEl.textContent = "📖 句子翻譯中…";
@@ -4969,8 +5166,17 @@
           renderDailyGoal();
         } else {
           ps.combo = 0;
+          // Wrong words go on the review list: they are shown on the
+          // result screen and queued for a LATER session, never asked
+          // again immediately in this one.
+          if (q.target && q.target.word) {
+            if (!ps.wrong) ps.wrong = [];
+            if (!ps.wrong.some(w => w.word === q.target.word)) {
+              ps.wrong.push({ word: q.target.word, meaning: cleanMeaning(q.target.meaning) });
+            }
+          }
           btn.classList.add("border-rose-300", "bg-rose-50/60");
-          const ansTip = q.mode === "cloze" ? `${q.answer}（${q.target.meaning}）` : q.answer;
+          const ansTip = q.mode === "cloze" ? `${q.answer}（${cleanMeaning(q.target.meaning)}）` : cleanMeaning(q.answer);
           if (fb) { fb.textContent = `沒事，正解是「${ansTip}」`; fb.className = "text-xs font-medium text-rose-600"; }
           if (state.autoSpeakWord) speakText(q.target.word, 0.9);
         }
@@ -4978,6 +5184,10 @@
         if (state.puzzleSession.sentence) speakText(state.puzzleSession.sentence, 0.9);
       } else if (e.target.closest("#btn-pz-new") || e.target.closest("#btn-pz-next")) {
         startModalPuzzle();
+      } else if (e.target.closest("#btn-pz-check")) {
+        checkPuzzle(false);
+      } else if (e.target.closest("#btn-pz-show-answer")) {
+        checkPuzzle(true);
       } else if (e.target.closest(".pz-pick")) {
         const pz = state.puzzleSession;
         if (pz.solved) return;
@@ -4988,18 +5198,11 @@
         pz.picked.push(item);
         playSfx("pop");
         if (state.autoSpeakWord) speakText(item.word, 1.05);
+        pz.firstWrong = -1;
+        pz.missingCount = 0;
         if (pz.picked.length === pz.tokens.length) {
-          const built = pz.picked.map(x => x.word.toLowerCase()).join(" ");
-          const target = pz.tokens.map(x => x.toLowerCase()).join(" ");
-          if (built === target) {
-            pz.solved = true;
-            playSfx("levelup");
-            burstConfetti();
-            feedPet(2, "🧩 語感拼圖完美通關！+2 零食");
-            speakText(pz.sentence, 0.95);
-          } else {
-            showToast("差一點點！點上面的積木可以退回調整");
-          }
+          checkPuzzle(false);
+          return;
         }
         renderVocabList();
       } else if (e.target.closest(".pz-remove")) {
@@ -5007,6 +5210,8 @@
         if (pz.solved) return;
         const pidx = Number(e.target.closest(".pz-remove").dataset.pidx);
         const [removed] = pz.picked.splice(pidx, 1);
+        pz.firstWrong = -1;
+        pz.missingCount = 0;
         if (removed) {
           const poolItem = pz.pool.find(x => x.id === removed.id);
           if (poolItem) poolItem.used = false;
