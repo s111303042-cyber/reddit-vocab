@@ -9,6 +9,7 @@
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
   <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&display=swap" rel="stylesheet" />
   <style>
+    html, body { overflow-x: clip; }
     body {
       font-family: 'Inter', -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, "Noto Sans TC", sans-serif;
       -webkit-tap-highlight-color: transparent;
@@ -715,6 +716,7 @@
           <span id="quiz-votes-meta" class="text-slate-400">🗳️ 點選一個選項看投票結果</span>
           <p id="quiz-feedback" class="font-semibold hidden"></p>
         </div>
+        <p id="quiz-grad-note" class="text-[11px] font-bold text-amber-700 hidden"></p>
       </div>
     </section>
 
@@ -1214,6 +1216,7 @@
     const SHEET_KEY = "readit_sheet_url";
     const READ_KEY = "readit_read_ids_v2";
     const LIKED_KEY = "readit_liked_ids_v2";
+    const CUSTOM_POSTS_KEY = "readit_custom_posts_v1"; // pasted articles survive refresh
     const UPVOTED_CMT_KEY = "readit_upvoted_cmts_v1";
     const STATS_KEY = "readit_daily_stats_v2";
     const DARK_KEY = "readit_dark_mode";
@@ -1259,7 +1262,7 @@
       rewrites: {},
       activeTone: {},
       npcTyping: {},
-      fullChinglishMode: false,
+      chinglishPosts: {}, // per-post 晶晶體：只在當篇有效，換篇自動關掉
       icebreakers: {},
       coreVerbs: {},
       fontComfort: localStorage.getItem("readit_font_comfort_v1") === "1",
@@ -1272,6 +1275,9 @@
       _sentencePostId: null,
       _sentenceDone: false,
       _sentenceList: [],
+      _sentenceSeen: [], // sentence indices actually displayed for the current post
+      _postShownAt: 0, // when the current post was first displayed (for honest read counting)
+      _recentQuizWords: [], // last quiz words, so the same word is not asked twice in a row
       postTapCounts: {},
       recentTapHistory: JSON.parse(localStorage.getItem("readit_tap_hist_v1") || "[]"),
       seenPostIds: JSON.parse(localStorage.getItem("readit_seen_ids_v1") || "[]"),
@@ -1331,7 +1337,8 @@
         const rawLiked = localStorage.getItem(LIKED_KEY);
         if (rawLiked) {
           const larr = JSON.parse(rawLiked);
-          if (Array.isArray(larr)) state.likedIds = larr.slice(-200);
+          // Only real post ids count as likes; anything else is stale/corrupt data.
+          if (Array.isArray(larr)) state.likedIds = larr.filter(id => typeof id === "string" && id).slice(-200);
         }
         const rawUpCmt = localStorage.getItem(UPVOTED_CMT_KEY);
         if (rawUpCmt) {
@@ -1361,7 +1368,20 @@
           if (typeof m.sfxEnabled === "boolean") state.sfxEnabled = m.sfxEnabled;
           if (typeof m.lifetimeWords === "number") state.lifetimeWords = m.lifetimeWords;
           if (typeof m.petSnacks === "number") state.petSnacks = m.petSnacks;
-          if (typeof m.fullChinglishMode === "boolean") state.fullChinglishMode = m.fullChinglishMode;
+          // NOTE: the old global fullChinglishMode is intentionally NOT restored:
+          // 晶晶體 is now per-post and defaults to off for every new post.
+        }
+        // Consistency guard: lifetime words only ever grow together with
+        // readIds. An empty read list with a leftover word total is stale
+        // storage (e.g. a shared test browser) — start from 0 instead of
+        // showing a number the user never earned.
+        if (state.readIds.length === 0 && state.lifetimeWords > 0) state.lifetimeWords = 0;
+        // Bring back pasted articles saved before the last refresh, so a
+        // #/post/custom-... deep link still resolves.
+        const savedCustoms = loadCustomPosts();
+        if (savedCustoms.length > 0) {
+          const have = new Set(state.posts.map(p => String(p.id)));
+          state.posts = [...state.posts, ...savedCustoms.filter(p => !have.has(String(p.id)))];
         }
         state.darkMode = state.theme === "dark";
       } catch (e) {
@@ -1376,6 +1396,43 @@
       updateFmUI();
     }
 
+    // AI-generated Chinese labels sometimes double a particle ("太好了了啦").
+    // Collapse the known doubling so a model typo never ships verbatim.
+    // (Root fix belongs in the Worker prompt; this is the frontend guardrail.)
+    function cleanAiZh(text) {
+      return String(text || "").replace(/了了+/g, "了").replace(/啊啊+/g, "啊").replace(/啦啦+/g, "啦");
+    }
+
+    // --- Pasted (custom) posts: persist so a refresh brings them back ---
+    function saveCustomPosts() {
+      try {
+        const customs = state.posts.filter(p => String(p.id).startsWith("custom-")).slice(0, 10);
+        localStorage.setItem(CUSTOM_POSTS_KEY, JSON.stringify(customs));
+      } catch (e) {}
+    }
+    function loadCustomPosts() {
+      try {
+        const raw = localStorage.getItem(CUSTOM_POSTS_KEY);
+        if (!raw) return [];
+        const arr = JSON.parse(raw);
+        if (!Array.isArray(arr)) return [];
+        return arr.filter(p => p && typeof p.id === "string" && p.id.startsWith("custom-")
+          && Array.isArray(p.paragraphs) && p.paragraphs.length > 0);
+      } catch (e) { return []; }
+    }
+
+    // Honest read check: a post only counts as "read" if the user actually
+    // engaged with it — finished it in sentence mode, tapped a word in it,
+    // or had it on screen for at least 10 seconds. Merely swiping past it
+    // no longer counts.
+    function currentPostWasEngaged(post) {
+      if (!post || post.isDigest) return false;
+      if (state.sentenceMode && state._sentenceDone) return true;
+      if ((state.postTapCounts[post.id] || 0) > 0) return true;
+      if (state._postShownAt && Date.now() - state._postShownAt >= 10000) return true;
+      return false;
+    }
+
     function saveMetaV3() {
       try {
         localStorage.setItem(META_V3_KEY, JSON.stringify({
@@ -1384,8 +1441,7 @@
           autoSpeakWord: state.autoSpeakWord,
           sfxEnabled: state.sfxEnabled,
           lifetimeWords: state.lifetimeWords,
-          petSnacks: state.petSnacks,
-          fullChinglishMode: state.fullChinglishMode
+          petSnacks: state.petSnacks
         }));
       } catch (e) {}
     }
@@ -1922,7 +1978,18 @@
       }
       const next = state.sentenceIdx + delta;
       if (next < 0) return;
-      if (next >= list.length) { state._sentenceDone = true; renderPost(); return; }
+      if (next >= list.length) {
+        // Only claim "done" after every sentence was actually displayed.
+        // If one was skipped, jump to it instead of celebrating early.
+        const unseen = list.findIndex((_, i) => !state._sentenceSeen[i]);
+        if (unseen !== -1) {
+          state.sentenceIdx = unseen;
+          showToast("📖 還有一句沒走過，先看完再說");
+          renderPost();
+          return;
+        }
+        state._sentenceDone = true; renderPost(); return;
+      }
       state.sentenceIdx = next;
       renderPost();
     }
@@ -1994,6 +2061,7 @@
       }
 
       const idx = state.sentenceIdx;
+      state._sentenceSeen[idx] = true; // this sentence was actually displayed
       const sentence = list[idx];
       const zhKey = post.id + "::" + idx + "::" + sentence.slice(0, 40);
       const cachedZh = state.sentenceZh[zhKey] || "";
@@ -2028,12 +2096,12 @@
             : (ladderIncomplete
                 ? `<p class="mt-2 text-xs text-amber-700 bg-amber-50/70 px-3 py-1.5 rounded-lg">🧅 這句的梯子資料不完整，主詞／動詞和單字註解都對不上原文，先看原句或點「看中文」。</p>`
                 : (ladderLoading ? `<p class="mt-2 text-xs text-amber-700 bg-amber-50/70 px-3 py-1.5 rounded-lg">🧅 正在搭梯子…</p>` : "")));
-      container.innerHTML = `<div class="rounded-2xl bg-indigo-50/60 border border-indigo-200/80 px-4 py-4 space-y-3">
+      container.innerHTML = `<div class="rounded-2xl bg-indigo-50/60 border border-indigo-200/80 px-4 py-4 space-y-3 min-w-0">
         <div class="flex items-center justify-between gap-2">
           <span class="text-[11px] font-bold px-2 py-0.5 rounded-full bg-indigo-600 text-white">📖 逐句閱讀</span>
           <span class="text-xs font-semibold text-slate-500">第 ${idx + 1} / ${list.length} 句</span>
         </div>
-        <p class="text-[19px] leading-relaxed text-slate-900 font-medium">${sentenceHtml}</p>
+        <p class="text-[19px] leading-relaxed text-slate-900 font-medium break-words">${sentenceHtml}</p>
         ${ladderLegend}
         <div id="sentence-zh-box" class="${cachedZh ? "" : "hidden"} mt-1 text-sm text-slate-600 bg-white px-3 py-2 rounded-lg border-l-2 border-indigo-400">${cachedZh || ""}</div>
         <div class="flex items-center gap-2 flex-wrap">
@@ -2199,24 +2267,36 @@
               state.pendingDeepLinkId = null;
               saveResume();
             } else {
-              if (!isRefresh) showToast("分享的這篇不在這批文章裡，已帶你到第一篇");
+              // A missing custom post is not a generic dead link: say so
+              // plainly instead of silently landing on a sample post.
+              if (!isRefresh && String(state.pendingDeepLinkId).startsWith("custom-")) {
+                showToast("📝 你之前貼的自訂文章找不到了（可能換了瀏覽器或清過資料），再貼一次就能繼續讀");
+              } else if (!isRefresh) {
+                showToast("分享的這篇不在這批文章裡，已帶你到第一篇");
+              }
               state.pendingDeepLinkId = null;
             }
           } else if (!isRefresh) {
             placed = applyHashToCurrentIdx() || restoreResume();
           }
           if (!placed) {
-            if (isRefresh && state.posts.length > 2) {
-              // "換一批" must visibly change the headline instead of landing
-              // on the same digest card again.
-              state.currentIdx = 1 + Math.floor(Math.random() * (state.posts.length - 1));
+            if (isRefresh) {
+              // "換一批" lands on the first post of the NEW batch: skip the
+              // digest card and the user's own pasted posts, never a random one.
+              const firstFresh = state.posts.findIndex(pp => !pp.isDigest && !String(pp.id).startsWith("custom-"));
+              if (firstFresh !== -1) {
+                const fIdx = getFilteredPosts().indexOf(state.posts[firstFresh]);
+                state.currentIdx = fIdx === -1 ? 0 : fIdx;
+              } else {
+                state.currentIdx = 0;
+              }
             }
           }
           statusEl.textContent = "🟢 即時動態";
           statusEl.className = "text-[11px] px-2 py-0.5 rounded-full bg-emerald-100 text-emerald-800 font-medium";
           if (digestCard) fetchMochiDigest(interleaved.slice(0, 3));
           renderPost();
-          if (isRefresh) showToast("🔄 已換一批！");
+          if (isRefresh) showToast("🔄 已換一批！從這批的第一篇開始");
         } else {
           throw new Error("看板暫無資料");
         }
@@ -2494,10 +2574,16 @@
         state._sentencePostId = post.id;
         state.sentenceIdx = 0;
         state._sentenceDone = false;
+        state._sentenceSeen = [];
+        state._postShownAt = Date.now();
         state.sentenceLadderOn = false;
         state._sentenceLadderLoadingKey = null;
         state._sentenceLadderFailedKey = null;
       }
+      // A swipe drag leaves an inline transform on the card; never let it
+      // survive a re-render and shift the page sideways.
+      const _cardEl = document.getElementById("post-card");
+      if (_cardEl) { _cardEl.style.transform = ""; _cardEl.style.opacity = ""; }
 
       // Deep link: keep the URL on the current post so it can be shared.
       // replaceState (not pushState) so re-renders do not spam history;
@@ -2547,7 +2633,8 @@
       document.getElementById("post-tag").textContent = post.tag;
       const curTone = state.activeTone[post.id] || "original";
       const rw = curTone !== "original" ? state.rewrites[`${post.id}__${curTone}`] : null;
-      const chinglishParas = (curTone === "original" && state.fullChinglishMode) ? state.chinglishFull[post.id] : null;
+      const chinglishOn = curTone === "original" && !!state.chinglishPosts[post.id];
+      const chinglishParas = chinglishOn ? state.chinglishFull[post.id] : null;
       const activeTitle = rw ? rw.title : post.title;
       const activeParagraphs = rw
         ? rw.paragraphs.map((txt) => ({ en: txt, zh: "", idioms: [] }))
@@ -2562,8 +2649,8 @@
       const iceText = document.getElementById("icebreaker-text");
       const fullBtn = document.getElementById("btn-toggle-full-chinglish");
       if (fullBtn) {
-        fullBtn.textContent = state.fullChinglishMode ? "🧋 全篇晶晶體：開" : "🧋 全篇晶晶體：關";
-        fullBtn.className = state.fullChinglishMode
+        fullBtn.textContent = chinglishOn ? "🧋 全篇晶晶體：開" : "🧋 全篇晶晶體：關";
+        fullBtn.className = chinglishOn
           ? "text-[11px] font-bold px-2 py-0.5 rounded-full border border-indigo-500 bg-indigo-600 text-white transition"
           : "text-[11px] font-semibold px-2 py-0.5 rounded-full border border-indigo-200 bg-white text-indigo-700 hover:bg-indigo-100 transition";
       }
@@ -2594,7 +2681,7 @@
           }
         }
       }
-      if (state.fullChinglishMode && curTone === "original" && !chinglishParas && state.workerUrl) {
+      if (chinglishOn && !chinglishParas && state.workerUrl) {
         ensureChinglishForPost(post, "full");
       }
       const roundPill = document.getElementById("round-pill");
@@ -2753,7 +2840,7 @@
         const isReadingThis = state.fmPlaying && state.fmSegments[state.fmSegIdx]?.idx === idx;
         return `
           <div class="group para-block ${isReadingThis ? "para-reading" : ""}" data-para-idx="${idx}">
-            <p class="para-text-main text-[16px] text-slate-800">${rev >= 1 && oh ? renderParagraphWithSkeleton(p.en, oh) : renderInteractiveText(p.en)}</p>
+            <p class="para-text-main text-[16px] text-slate-800 break-words">${rev >= 1 && oh ? renderParagraphWithSkeleton(p.en, oh) : renderInteractiveText(p.en)}</p>
             <div class="para-actions-quiet mt-1.5 flex items-center gap-2 flex-wrap">
               <button type="button" class="btn-speak-para text-[11px] font-medium px-2 py-0.5 rounded bg-slate-100 hover:bg-indigo-50 text-slate-600 hover:text-indigo-700 transition" data-para-idx="${idx}">
                 🔊 唸這段
@@ -2891,14 +2978,15 @@
         }
         if (rowEl) {
           rowEl.innerHTML = stances.map((s, idx) => {
+            const cleanZh = cleanAiZh(s.zh);
             const isChosen = picked && picked.idx === idx;
             const cls = isChosen
               ? "border-orange-500 bg-orange-100/90 ring-2 ring-orange-300"
               : (picked ? "border-slate-200 bg-white/60 opacity-65" : "border-orange-200 bg-white hover:border-orange-400 hover:bg-orange-50");
             return `
-              <button type="button" class="btn-pick-stance text-left p-2.5 rounded-xl border transition space-y-0.5 ${cls}" data-idx="${idx}" data-en="${s.en.replace(/"/g, "&quot;")}" data-zh="${s.zh.replace(/"/g, "&quot;")}" ${picked ? "disabled" : ""}>
+              <button type="button" class="btn-pick-stance text-left p-2.5 rounded-xl border transition space-y-0.5 ${cls}" data-idx="${idx}" data-en="${s.en.replace(/"/g, "&quot;")}" data-zh="${cleanZh.replace(/"/g, "&quot;")}" ${picked ? "disabled" : ""}>
                 <div class="text-xs font-extrabold text-slate-900">${s.emoji} ${s.en}</div>
-                <div class="text-[11px] text-slate-600">${s.zh}</div>
+                <div class="text-[11px] text-slate-600">${cleanZh}</div>
               </button>`;
           }).join("");
         }
@@ -2911,11 +2999,14 @@
           comebackBox.classList.remove("hidden");
           const cbRow = document.getElementById("comeback-btn-row");
           if (cbRow) {
-            cbRow.innerHTML = cbs.map((c) => `
-              <button type="button" class="btn-fire-comeback text-left p-2.5 rounded-xl bg-white hover:bg-violet-100/70 border border-violet-200 hover:border-violet-400 transition space-y-0.5" data-en="${c.en.replace(/"/g, "&quot;")}" data-zh="${c.zh.replace(/"/g, "&quot;")}">
+            cbRow.innerHTML = cbs.map((c) => {
+              const cleanZh = cleanAiZh(c.zh);
+              return `
+              <button type="button" class="btn-fire-comeback text-left p-2.5 rounded-xl bg-white hover:bg-violet-100/70 border border-violet-200 hover:border-violet-400 transition space-y-0.5" data-en="${c.en.replace(/"/g, "&quot;")}" data-zh="${cleanZh.replace(/"/g, "&quot;")}">
                 <div class="text-xs font-extrabold text-violet-950">⚡ ${c.en}</div>
-                <div class="text-[11px] text-violet-700">${c.zh}</div>
-              </button>`).join("");
+                <div class="text-[11px] text-violet-700">${cleanZh}</div>
+              </button>`;
+            }).join("");
           }
         } else {
           comebackBox.classList.add("hidden");
@@ -3320,7 +3411,12 @@
       const candidates = Object.values(state.vocab).filter(v => (v.level === 1 || v.level === 2) && v.sentence);
       if (candidates.length === 0) return false;
 
-      const target = candidates[Math.floor(Math.random() * candidates.length)];
+      // Never quiz the same word twice in a row: skip recently asked words.
+      const fresh = candidates.filter(c => !state._recentQuizWords.includes(c.word));
+      const pool = fresh.length > 0 ? fresh : candidates;
+      const target = pool[Math.floor(Math.random() * pool.length)];
+      state._recentQuizWords.push(target.word);
+      if (state._recentQuizWords.length > 3) state._recentQuizWords = state._recentQuizWords.slice(-3);
       const shortSent = extractSingleSentence(target.sentence, target.word);
       const regex = new RegExp(`\\b${target.word}\\b`, "i");
       if (!regex.test(shortSent)) return false;
@@ -3337,6 +3433,17 @@
 
       const metaEl = document.getElementById("quiz-votes-meta");
       if (metaEl) metaEl.textContent = "🗳️ 投票看看大家的選擇";
+      // Say it BEFORE the answer: a Lv.2 word graduates to the Lv.3 hall
+      // of fame if this one is answered correctly.
+      const gradNote = document.getElementById("quiz-grad-note");
+      if (gradNote) {
+        if (target.level === 2) {
+          gradNote.textContent = "🎓 提醒：這個字現在是 Lv.2，答對會直接畢業進 Lv.3 名人堂";
+          gradNote.classList.remove("hidden");
+        } else {
+          gradNote.classList.add("hidden");
+        }
+      }
 
       if (mode === "en2zh") {
         badge.textContent = "📊 語境投票 · 哪個意思最對味？";
@@ -3577,7 +3684,10 @@
         }
       }
 
-      processCurrentPostCompletion();
+      // Read credit is earned, not granted by swiping past: an untouched
+      // post adds no words and no daily-goal count. (Round-visit counting
+      // above is separate and stays as-is.)
+      if (currentPostWasEngaged(prevPost)) processCurrentPostCompletion();
 
       if (!skipRoundModal && state.roundPosts.length >= 5) {
         showRoundSummaryModal();
@@ -3632,7 +3742,12 @@
       const allValid = pool.length > 0 ? pool : Object.values(state.vocab).filter(v => isValidMeaning(v.meaning));
       if (allValid.length === 0) return null;
       const withSent = allValid.filter(v => v.sentence && new RegExp(`\\b${v.word.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}\\b`, "i").test(v.sentence));
-      const target = (withSent.length > 0 ? withSent : allValid)[Math.floor(Math.random() * (withSent.length > 0 ? withSent.length : allValid.length))];
+      // Same no-repeat rule as the in-feed quiz: skip recently asked words.
+      const freshBase = (withSent.length > 0 ? withSent : allValid).filter(v => !state._recentQuizWords.includes(v.word));
+      const pickFrom = freshBase.length > 0 ? freshBase : (withSent.length > 0 ? withSent : allValid);
+      const target = pickFrom[Math.floor(Math.random() * pickFrom.length)];
+      state._recentQuizWords.push(target.word);
+      if (state._recentQuizWords.length > 3) state._recentQuizWords = state._recentQuizWords.slice(-3);
       const hasSent = target.sentence && new RegExp(`\\b${target.word.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}\\b`, "i").test(target.sentence);
       const mode = (hasSent && Math.random() < 0.65) ? "cloze" : "en2zh";
       const safeRe = new RegExp(`\\b${target.word.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}\\b`, "i");
@@ -3655,6 +3770,11 @@
         const dPool = [...new Set([...Object.values(state.vocab).filter(v => v.word !== target.word && isValidMeaning(v.meaning)).map(v => v.meaning), ...Object.values(MINI_DICT).map(d => d.zh)])]
           .filter(m => m !== target.meaning).sort(() => 0.5 - Math.random()).slice(0, 3);
         options = [target.meaning, ...dPool].sort(() => 0.5 - Math.random());
+      }
+      // Graduation notice, shown with the question (before the answer):
+      // a Lv.2 word graduates to the Lv.3 hall of fame on a correct answer.
+      if (target.level === 2) {
+        promptHtml += `<div class="text-[11px] font-bold text-amber-700 mt-1">🎓 答對就畢業：這個字是 Lv.2，答對會升到 Lv.3 名人堂</div>`;
       }
       return { target, mode, sentence: shortSent, promptHtml, options, answer };
     }
@@ -3680,7 +3800,10 @@
             const safeRe = new RegExp(`\\b${w.word.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}\\b`, "i");
             const badge = kind === "vibe" ? "🌡️ 語氣溫度計" : "🔄 這句其實在說什麼？";
             const highlighted = d.sentence.replace(safeRe, m => `<mark class="bg-amber-100 text-amber-900 font-bold px-1.5 py-0.5 rounded">${m}</mark>`);
-            const promptHtml = `<span class="inline-block text-[11px] font-bold text-indigo-600 mb-1">${badge} · 跨界重逢</span><br/>${highlighted}<div class="text-xs text-slate-500 mt-1">${d.question}</div>`;
+            let promptHtml = `<span class="inline-block text-[11px] font-bold text-indigo-600 mb-1">${badge} · 跨界重逢</span><br/>${highlighted}<div class="text-xs text-slate-500 mt-1">${d.question}</div>`;
+            if (target.level === 2) {
+              promptHtml += `<div class="text-[11px] font-bold text-amber-700 mt-1">🎓 答對就畢業：這個字是 Lv.2，答對會升到 Lv.3 名人堂</div>`;
+            }
             state.pollSession.aiQueue.push({
               target,
               mode: kind,
@@ -3731,6 +3854,7 @@
 
     // Render Vocab Modal List
     function renderVocabList() {
+      renderDailyGoal(); // drawer header (已讀/畢業字數) is always fresh when shown
       const listEl = document.getElementById("vocab-list");
       if (state.vocabTab === 5) {
         const ps = state.pollSession;
@@ -3931,10 +4055,13 @@
       }
 
       if (e.target.closest("#btn-toggle-full-chinglish")) {
-        state.fullChinglishMode = !state.fullChinglishMode;
-        saveMetaV3();
+        const post = getFilteredPosts()[state.currentIdx];
+        if (!post) return;
+        // Per-post only: turning it on here must not leak into the next post.
+        if (state.chinglishPosts[post.id]) delete state.chinglishPosts[post.id];
+        else state.chinglishPosts[post.id] = true;
         playSfx("tap");
-        showToast(state.fullChinglishMode ? "🧋 已開啟「全篇晶晶體」模式！" : "📄 已切回全英文閱讀");
+        showToast(state.chinglishPosts[post.id] ? "🧋 這篇開啟「全篇晶晶體」！換篇會自動關掉" : "📄 已切回全英文閱讀");
         renderPost();
         return;
       }
@@ -4120,9 +4247,14 @@
             state.vocab[targetWord].level += 1;
             saveStorage();
             updateBadge();
+            renderDailyGoal(); // graduation total updates immediately, not on next drawer open
+            const zhMean = isValidMeaning(state.vocab[targetWord]?.meaning) ? `（${state.vocab[targetWord].meaning}）` : "";
+            fb.textContent = state.vocab[targetWord].level === 3
+              ? `🎓 答對畢業！「${targetWord}」${zhMean}升到 Lv.3 名人堂`
+              : `✨ 命中！「${targetWord}」${zhMean}已自動升級`;
+          } else {
+            fb.textContent = `✨ 命中！答對了！`;
           }
-          const zhMean = isValidMeaning(state.vocab[targetWord]?.meaning) ? `（${state.vocab[targetWord].meaning}）` : "";
-          fb.textContent = `✨ 命中！「${targetWord}」${zhMean}已自動升級`;
           fb.className = "text-xs font-semibold text-emerald-700";
           setTimeout(() => {
             document.getElementById("quiz-card").classList.add("hidden");
@@ -4147,6 +4279,7 @@
           state.vocab[w].level = Math.min(3, state.vocab[w].level + 1);
           saveStorage();
           updateBadge();
+          renderDailyGoal();
           renderVocabList();
           renderPost();
         }
@@ -4156,6 +4289,7 @@
           state.vocab[w].level = 1;
           saveStorage();
           updateBadge();
+          renderDailyGoal();
           renderVocabList();
           renderPost();
         }
@@ -4963,6 +5097,7 @@
       if (!state.selectedWord || !state.vocab[state.selectedWord]) return;
       state.vocab[state.selectedWord].level = 2;
       saveStorage();
+      renderDailyGoal();
       showToast(`「${state.selectedWord}」已標記為 Lv.2 熟面孔`);
       lookupWord(state.selectedWord, document.getElementById("lookup-word").textContent, "");
     });
@@ -4971,6 +5106,7 @@
       if (!state.selectedWord || !state.vocab[state.selectedWord]) return;
       state.vocab[state.selectedWord].level = 3;
       saveStorage();
+      renderDailyGoal();
       showToast(`🎓「${state.selectedWord}」已畢業封存！`);
       state.selectedWord = null;
       document.getElementById("lookup-sheet").classList.add("hidden");
@@ -5140,8 +5276,10 @@
         comments: []
       };
       state.posts.unshift(newPost);
+      saveCustomPosts();
       state.currentIdx = 0;
       state.chillOnly = false;
+      saveResume();
       document.getElementById("modal-paste").classList.add("hidden");
       document.getElementById("textarea-custom-body").value = "";
       document.getElementById("input-custom-title").value = "";
@@ -5263,29 +5401,11 @@
       showToast(`已切換：${labels[state.theme]}`);
     });
 
-    // Touch swipe left/right on post card (social media feel)
-    let touchStartX = 0;
-    let touchStartY = 0;
-    const postCardEl = document.getElementById("post-card");
-    postCardEl.addEventListener("touchstart", (e) => {
-      if (e.touches.length === 1) {
-        touchStartX = e.touches[0].clientX;
-        touchStartY = e.touches[0].clientY;
-      }
-    }, { passive: true });
-
-    postCardEl.addEventListener("touchend", (e) => {
-      if (e.changedTouches.length !== 1) return;
-      const dx = e.changedTouches[0].clientX - touchStartX;
-      const dy = e.changedTouches[0].clientY - touchStartY;
-      if (Math.abs(dx) > 65 && Math.abs(dx) > Math.abs(dy) * 1.6) {
-        if (dx < 0) {
-          document.getElementById("btn-next-post").click();
-        } else {
-          document.getElementById("btn-prev-post").click();
-        }
-      }
-    }, { passive: true });
+    // NOTE: there used to be a second, simpler touchend swipe handler here.
+    // It was removed (2026-12-11): it ignored sentence mode and button taps,
+    // so a tap/drag on "下一句" could also fire btn-next-post and jump to
+    // another post mid-sentence. The swipe handler above is the only one now
+    // (axis lock, velocity, blocked targets, sentence-mode aware).
 
     document.getElementById("post-image").addEventListener("error", () => {
       document.getElementById("post-image-wrap").classList.add("hidden");
@@ -5305,6 +5425,7 @@
       if (!id) return;
       state.pendingDeepLinkId = id;
       if (applyHashToCurrentIdx()) { state.pendingDeepLinkId = null; saveResume(); renderPost(); }
+      else if (String(id).startsWith("custom-")) showToast("📝 你之前貼的自訂文章找不到了（可能換了瀏覽器或清過資料），再貼一次就能繼續讀");
       else showToast("這篇不在目前這批文章裡，換一批再試試");
     });
   </script>
