@@ -648,6 +648,7 @@
         <span id="round-pill" class="text-[11px] px-2 py-0.5 rounded-full bg-emerald-50 text-emerald-700 border border-emerald-200 font-semibold">☕ 本輪 1/5</span>
       </div>
       <div class="flex items-center gap-2.5">
+        <button id="btn-show-long" type="button" class="hidden text-[11px] text-amber-700 hover:underline font-medium">📖 看長文</button>
         <button id="btn-refresh-feed" type="button" class="text-[11px] text-indigo-600 hover:underline font-medium">🔄 換一批</button>
         <span id="feed-progress" class="font-medium text-slate-400">1 / 4</span>
       </div>
@@ -889,6 +890,7 @@
             <span id="lookup-level-badge" class="text-xs px-2 py-0.5 rounded-full font-semibold"></span>
           </div>
           <p id="lookup-meaning" class="text-sm text-slate-700 mt-1 font-medium"></p>
+          <div id="lookup-ai-actions" class="mt-1 flex items-center gap-1.5 flex-wrap"></div>
         </div>
         <div class="flex items-center gap-1 shrink-0">
           <button id="btn-word-delete" type="button" title="誤點移除"
@@ -1078,6 +1080,9 @@
     </div>
   </div>
 
+  <!-- Server TTS fallback player (Cloudflare Workers AI audio, see /tts) -->
+  <audio id="tts-audio" preload="none" class="hidden"></audio>
+
   <script>
     const DEFAULT_WORKER_URL = "https://reddit-bilingual-api.s111303042.workers.dev";
     const SUBREDDITS = "WutheringWaves,ZZZ_Discussion,ZenlessZoneZero,gachagaming,mildlyinteresting,Showerthoughts,dadjokes,Jokes";
@@ -1228,12 +1233,29 @@
     }
 
     const META_V3_KEY = "readit_v3_meta";
+    // --- Top-3 quit fixes (2026-12-11) ---
+    // "short post" = 60 English words or fewer, OR any post with an image:
+    // images are the core of the short mode, so image posts always stay in it.
+    const SHORT_WORD_LIMIT = 60;
+    const TR_CACHE_KEY = "readit_tr_cache_v1";
+    const TR_CACHE_MAX = 200; // translation/gloss cache entries, oldest evicted
+    const NEWCOMER_KEY = "readit_newcomer_v1"; // "all" once the user opts into long posts
     let state = {
       workerUrl: DEFAULT_WORKER_URL,
       sheetUrl: "",
       posts: [...SAMPLE_POSTS],
       currentIdx: 0,
       chillOnly: false,
+      newcomerShort: false, // fresh users: shortest-first, long posts behind 看長文
+      showLongPosts: false, // newcomer tapped 看長文 (persisted via NEWCOMER_KEY)
+      trCache: {}, // {key: {zh, pos, t}} translation/gloss cache, persisted, max 200
+      paraTask: {}, // para key -> {status: "loading"|"error", startedAt, timedOut}
+      ladderTask: {}, // onion-hint key -> {status: "loading"|"error"|"cancelled", startedAt, timedOut}
+      sentenceTask: {}, // sentence zhKey -> {status: "loading"|"error", startedAt, timedOut}
+      explainTask: {}, // explain id -> {status: "loading"|"error", startedAt, timedOut}
+      digestFailed: false, // Mochi digest timed out / failed this round
+      lookupTask: null, // {word, startedAt} for the in-flight word lookup
+      iceFailed: {}, // postId -> "timeout" | "cancelled" for the 3-second icebreaker
       prereadOpen: true,
       darkMode: false,
       theme: "light", // light | cafe | dark
@@ -1376,6 +1398,18 @@
         // storage (e.g. a shared test browser) — start from 0 instead of
         // showing a number the user never earned.
         if (state.readIds.length === 0 && state.lifetimeWords > 0) state.lifetimeWords = 0;
+        // Translation/gloss cache: load, validate, cap.
+        try {
+          const rawTr = localStorage.getItem(TR_CACHE_KEY);
+          if (rawTr) {
+            const c = JSON.parse(rawTr);
+            if (c && typeof c === "object") {
+              const keys = Object.keys(c).slice(-TR_CACHE_MAX);
+              state.trCache = {};
+              keys.forEach(k => { if (c[k] && typeof c[k].zh === "string") state.trCache[k] = c[k]; });
+            }
+          }
+        } catch (e) { state.trCache = {}; }
         // Bring back pasted articles saved before the last refresh, so a
         // #/post/custom-... deep link still resolves.
         const savedCustoms = loadCustomPosts();
@@ -1587,7 +1621,7 @@
       return cachedBestVoice;
     }
     if ("speechSynthesis" in window && typeof window.speechSynthesis.onvoiceschanged !== "undefined") {
-      window.speechSynthesis.onvoiceschanged = () => pickBestEnglishVoice();
+      window.speechSynthesis.onvoiceschanged = () => { pickBestEnglishVoice(); updateVoiceUI(); };
     }
 
     // Speech (single utterance with optional word-boundary callback)
@@ -1596,6 +1630,9 @@
         showToast("此瀏覽器不支援語音朗讀");
         return null;
       }
+      // speechSynthesis can exist with zero usable voices (in-app browsers):
+      // speaking then would be silent while the UI claims to play. Refuse.
+      if (!hasNativeVoice()) return null;
       window.speechSynthesis.cancel();
       const utter = new SpeechSynthesisUtterance(text);
       utter.lang = "en-US";
@@ -1611,22 +1648,116 @@
     function voiceSupported() {
       return ("speechSynthesis" in window) && typeof window.speechSynthesis !== "undefined";
     }
+    // True only when the browser actually has an English voice to speak with.
+    // (Voices load async; onvoiceschanged refreshes the UI once they arrive.)
+    function hasNativeVoice() {
+      try {
+        if (!("speechSynthesis" in window)) return false;
+        const vs = window.speechSynthesis.getVoices() || [];
+        if (vs.length === 0) return Boolean(cachedBestVoice);
+        return vs.some(v => v.lang && v.lang.startsWith("en"));
+      } catch (e) {
+        return false;
+      }
+    }
+
+    // --- Server-side TTS fallback (quit-reason #3): when the browser has no
+    // usable English voice, read aloud via the Worker /tts endpoint (Cloudflare
+    // Workers AI, Deepgram Aura-1, English only) and play it in <audio>.
+    // Tap the same button again to stop. If /tts also fails, say so plainly
+    // instead of leaving a dead button.
+    let ttsAudioEl = null;
+    let ttsCurrentBtn = null;
+    function getTtsAudio() {
+      if (!ttsAudioEl) ttsAudioEl = document.getElementById("tts-audio");
+      return ttsAudioEl;
+    }
+    function restoreTtsBtn(btnEl) {
+      if (btnEl && btnEl.dataset.origText) {
+        btnEl.textContent = btnEl.dataset.origText;
+        delete btnEl.dataset.origText;
+      }
+      if (btnEl) btnEl.disabled = false;
+      ttsCurrentBtn = null;
+    }
+    async function playServerTts(text, btnEl) {
+      const audio = getTtsAudio();
+      if (!audio) return;
+      // Tap again while playing = stop.
+      if (ttsCurrentBtn === btnEl && !audio.paused) {
+        audio.pause();
+        audio.currentTime = 0;
+        restoreTtsBtn(btnEl);
+        return;
+      }
+      if (!state.workerUrl) {
+        showToast("雲端語音需要 Worker 網址，請先在設定裡確認");
+        return;
+      }
+      const clean = String(text || "").replace(/\s+/g, " ").trim().slice(0, 500);
+      if (!clean) return;
+      if (!audio.paused) audio.pause();
+      if (btnEl) {
+        btnEl.dataset.origText = btnEl.textContent;
+        btnEl.textContent = "⏳ 雲端語音準備中…";
+        btnEl.disabled = true;
+      }
+      try {
+        const res = await fetchWithTimeout(`${state.workerUrl}/tts`, {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ text: clean, lang: "en" })
+        }, 15000);
+        if (!res.ok) throw new Error("HTTP " + res.status);
+        const ct = res.headers.get("content-type") || "";
+        if (ct.includes("application/json")) {
+          const d = await res.json().catch(() => ({}));
+          throw new Error(d.error || "tts-failed");
+        }
+        const blob = await res.blob();
+        const url = URL.createObjectURL(blob);
+        ttsCurrentBtn = btnEl;
+        audio.onended = () => { restoreTtsBtn(btnEl); URL.revokeObjectURL(url); };
+        audio.onerror = () => { restoreTtsBtn(btnEl); URL.revokeObjectURL(url); showToast("雲端語音播放失敗"); };
+        audio.src = url;
+        if (btnEl) { btnEl.disabled = false; btnEl.textContent = "⏹ 停止播放"; }
+        await audio.play();
+      } catch (e) {
+        restoreTtsBtn(btnEl);
+        showToast("雲端語音也失敗了：這個瀏覽器沒有內建英文語音，請改用 Chrome 或 Safari 開啟");
+      }
+    }
+    // Smart read-aloud: native voice when it exists, server TTS when it does
+    // not, and an honest message when neither is available.
+    function speakOrServer(text, btnEl) {
+      if (hasNativeVoice()) { speakText(text); return; }
+      if (state.workerUrl) { playServerTts(text, btnEl); return; }
+      showToast("這個瀏覽器沒有內建英文語音（常見於 App 內建瀏覽器），請改用 Chrome 或 Safari 開啟");
+    }
     // When the browser has no speech synthesis, disable the voice controls
     // instead of letting them pretend to play (button would show pause / ON AIR
     // with no sound at all).
     function updateVoiceUI() {
-      const ok = voiceSupported();
-      const ids = ["btn-fm-toggle", "btn-fm-prev", "btn-fm-next", "btn-speak-post", "btn-bilingual-radio", "btn-round-radio"];
-      ids.forEach(id => {
+      const nativeOk = hasNativeVoice();
+      // FM / radio need a native voice (they highlight words as they are spoken).
+      const fmIds = ["btn-fm-toggle", "btn-fm-prev", "btn-fm-next", "btn-bilingual-radio", "btn-round-radio"];
+      fmIds.forEach(id => {
         const el = document.getElementById(id);
         if (!el) return;
-        el.disabled = !ok;
-        el.classList.toggle("opacity-50", !ok);
-        el.classList.toggle("cursor-not-allowed", !ok);
-        if (!ok) el.title = "此瀏覽器不支援語音朗讀";
+        el.disabled = !nativeOk;
+        el.classList.toggle("opacity-50", !nativeOk);
+        el.classList.toggle("cursor-not-allowed", !nativeOk);
+        if (!nativeOk) el.title = "此瀏覽器沒有內建英文語音，伴讀電台需內建語音才能用";
       });
       const fmBtn = document.getElementById("btn-fm-toggle");
-      if (fmBtn && !ok) fmBtn.textContent = "🔇 語音不支援";
+      if (fmBtn && !nativeOk) fmBtn.textContent = "🔇 語音不支援";
+      // 朗讀全文 stays enabled: without a native voice it reads via server TTS.
+      const speakBtn = document.getElementById("btn-speak-post");
+      if (speakBtn) {
+        speakBtn.disabled = false;
+        speakBtn.classList.remove("opacity-50", "cursor-not-allowed");
+        speakBtn.title = nativeOk ? "朗讀全文" : "瀏覽器沒有內建語音，改用雲端語音朗讀";
+      }
     }
 
     // Mochi Companion Pet UI
@@ -1799,8 +1930,8 @@
     function playFmSegment(segIndex, startSentIdx = 0) {
       const post = getFilteredPosts()[state.currentIdx];
       if (!post) return;
-      if (!voiceSupported()) {
-        showToast("此瀏覽器不支援語音朗讀");
+      if (!hasNativeVoice()) {
+        showToast("此瀏覽器沒有內建英文語音，伴讀電台不能播；朗讀全文會改用雲端語音");
         stopFm(true);
         return;
       }
@@ -1897,11 +2028,186 @@
       const options = isObj ? optionsOrMs : {};
       const ms = isObj ? maybeMs : optionsOrMs;
       const ctrl = new AbortController();
+      // An external signal (from a cancellable AI task) aborts this fetch too.
+      const extSignal = options.signal;
+      const onExtAbort = () => ctrl.abort();
+      if (extSignal) {
+        if (extSignal.aborted) ctrl.abort();
+        else extSignal.addEventListener("abort", onExtAbort, { once: true });
+      }
       const timer = setTimeout(() => ctrl.abort(), ms);
       try {
         return await fetch(url, { ...options, signal: ctrl.signal });
       } finally {
         clearTimeout(timer);
+        if (extSignal) extSignal.removeEventListener("abort", onExtAbort);
+      }
+    }
+
+    // --- Cancellable AI tasks (quit-reason #2): every AI wait gets a
+    // timeout, a visible cancel button, and a retry. Never a forever spinner.
+    const aiTasks = {}; // id -> {ctrl, startedAt, timeoutMs, timedOut, timer}
+    function startAiTask(id, timeoutMs) {
+      cancelAiTask(id);
+      const ctrl = new AbortController();
+      const task = { ctrl, startedAt: Date.now(), timeoutMs, timedOut: false, timer: null };
+      task.timer = setTimeout(() => { task.timedOut = true; ctrl.abort(); }, timeoutMs);
+      aiTasks[id] = task;
+      return task;
+    }
+    function finishAiTask(id) {
+      const t = aiTasks[id];
+      if (!t) return;
+      clearTimeout(t.timer);
+      delete aiTasks[id];
+    }
+    function cancelAiTask(id) {
+      const t = aiTasks[id];
+      if (!t) return false;
+      clearTimeout(t.timer);
+      try { t.ctrl.abort(); } catch (e) {}
+      delete aiTasks[id];
+      return true;
+    }
+    function aiTaskElapsedSec(id) {
+      const t = aiTasks[id];
+      return t ? Math.max(1, Math.round((Date.now() - t.startedAt) / 1000)) : 0;
+    }
+    // Live "Ns" counter inside waiting messages (updates in place, no re-render).
+    setInterval(() => {
+      document.querySelectorAll("[data-ai-elapsed]").forEach(el => {
+        const t = aiTasks[el.dataset.aiElapsed];
+        if (t) el.textContent = `${aiTaskElapsedSec(el.dataset.aiElapsed)}s`;
+      });
+    }, 1000);
+
+    // --- Translation/gloss cache (quit-reason #2): repeat lookups are instant.
+    function hashText(str) {
+      let h = 5381;
+      const s2 = String(str || "");
+      for (let i = 0; i < s2.length; i++) h = ((h << 5) + h + s2.charCodeAt(i)) >>> 0;
+      return h.toString(36);
+    }
+    function trCacheGet(kind, text) {
+      const hit = state.trCache && state.trCache[`${kind}:${hashText(text)}`];
+      return hit && typeof hit.zh === "string" ? hit : null;
+    }
+    function trCacheSet(kind, text, zh, pos) {
+      if (!zh || typeof zh !== "string") return;
+      const k = `${kind}:${hashText(text)}`;
+      state.trCache[k] = { zh, pos: pos || "", t: Date.now() };
+      const keys = Object.keys(state.trCache);
+      while (keys.length > TR_CACHE_MAX) delete state.trCache[keys.shift()];
+      try { localStorage.setItem(TR_CACHE_KEY, JSON.stringify(state.trCache)); } catch (e) {}
+    }
+
+    // --- Short-first for newcomers (quit-reason #1) ---
+    function postWordCount(post) {
+      if (!post || post.isDigest) return 0;
+      return countEnglishWords([post.title || "", ...((post.paragraphs || []).map(x => x.en || ""))].join(" "));
+    }
+    function isShortPost(post) {
+      // Image posts always count as short: the picture carries the post,
+      // so a newcomer can keep scrolling images without hitting a wall of text.
+      return postWordCount(post) <= SHORT_WORD_LIMIT || !!(post && post.image);
+    }
+    // Fresh localStorage = no read history, no saved vocab, no resume:
+    // a newcomer. Returning users keep their own ordering. Tapping 看長文
+    // persists "all" so the short-first mode never comes back.
+    function initNewcomerMode() {
+      try {
+        if (localStorage.getItem(NEWCOMER_KEY) === "all") {
+          state.newcomerShort = false;
+          state.showLongPosts = true;
+          return;
+        }
+        const hasProgress = (state.readIds && state.readIds.length > 0)
+          || Object.keys(state.vocab || {}).length > 0
+          || !!localStorage.getItem(RESUME_KEY);
+        state.newcomerShort = !hasProgress;
+        state.showLongPosts = false;
+      } catch (e) {
+        state.newcomerShort = false;
+      }
+    }
+
+    // --- Cancel / retry for AI tasks (quit-reason #2) ---
+    // Cancel always restores the prior view; retry re-runs the same request.
+    // Nothing is ever faked: a failed call shows its failure, not a made-up answer.
+    function handleAiCancel(id) {
+      cancelAiTask(id);
+      if (id.startsWith("tr:")) {
+        const key = id.slice(3);
+        delete state.paraTask[key];
+        if ((state.paraReveal[key] || 0) >= 3) state.paraReveal[key] = 2;
+      } else if (id.startsWith("str:")) {
+        delete state.sentenceTask[id.slice(4)];
+      } else if (id.startsWith("ladder:")) {
+        const key = id.slice(7);
+        state.ladderTask[key] = { status: "cancelled", startedAt: Date.now(), timedOut: false };
+        state._sentenceLadderLoadingKey = null;
+      } else if (id.startsWith("ex:")) {
+        const eid = id.slice(3);
+        state.explainTask[eid] = { status: "cancelled", startedAt: Date.now(), timedOut: false };
+        if (eid.startsWith("post:")) {
+          const expText = document.getElementById("explain-text");
+          if (expText) expText.textContent = "已取消解梗，再點一次「解梗」可以重試。";
+        } else if (eid.startsWith("c:")) {
+          state.commentExplanations[eid.slice(2)] = "已取消解梗。";
+        }
+      } else if (id === "digest") {
+        state.digestLoading = false;
+        state.digestFailed = true;
+      } else if (id.startsWith("lk:")) {
+        const word = id.slice(3);
+        const entry = state.vocab[word];
+        if (entry && /翻譯中/.test(entry.meaning || "")) {
+          entry.meaning = "已取消查詢，點單字可重查";
+          saveStorage();
+          if (state.selectedWord === word) renderLookupSheet(word, entry);
+        }
+        state.lookupTask = null;
+      } else if (id.startsWith("ice:")) {
+        const pid = id.slice(4).split("__")[0];
+        chinglishPending.delete(`${pid}__icebreaker`);
+        chinglishPending.delete(`${pid}__full`);
+        state.iceFailed[pid] = "cancelled";
+      }
+      renderPost();
+    }
+    function handleAiRetry(btn) {
+      const id = btn.dataset.aiRetry;
+      if (!id) return;
+      if (id.startsWith("tr:")) {
+        const key = id.slice(3);
+        delete state.paraTask[key];
+        translateParagraph(key, btn.dataset.en || "");
+      } else if (id.startsWith("ladder:")) {
+        const key = id.slice(7);
+        delete state.ladderTask[key];
+        state._sentenceLadderFailedKey = null;
+        fetchOnionHint(key, btn.dataset.en || "", false, btn.dataset.mode || "paragraph");
+      } else if (id.startsWith("ex:")) {
+        const eid = id.slice(3);
+        delete state.explainTask[eid];
+        if (eid.startsWith("post:")) {
+          document.getElementById("btn-explain-post")?.click();
+        } else if (eid.startsWith("c:")) {
+          document.querySelector(`.btn-explain-comment[data-ckey="${eid.slice(2)}"]`)?.click();
+        }
+      } else if (id.startsWith("lk:")) {
+        const word = id.slice(3);
+        lookupWord(word, word, btn.dataset.sentence || "");
+      } else if (id === "digest") {
+        state.digestFailed = false;
+        if (state._digestTopPosts) fetchMochiDigest(state._digestTopPosts);
+        renderPost();
+      } else if (id.startsWith("ice:")) {
+        const pid = id.slice(4).split("__")[0];
+        delete state.iceFailed[pid];
+        const post = state.posts.find(pp => String(pp.id) === pid);
+        if (post) ensureChinglishForPost(post, "icebreaker");
+        renderPost();
       }
     }
 
@@ -2024,6 +2330,7 @@
       const got = state.onionHints[key];
       if (got) got._text = sentence;
       if (state._sentenceLadderLoadingKey === key) state._sentenceLadderLoadingKey = null;
+      if (state.ladderTask[key] && state.ladderTask[key].status === "cancelled") { renderPost(); return false; }
       if (!sentenceLadderUsable(state.onionHints[key], sentence)) {
         state._sentenceLadderFailedKey = key;
         showToast("🧅 這句的梯子搭不上，先看原句");
@@ -2065,7 +2372,8 @@
       const sentence = list[idx];
       const zhKey = post.id + "::" + idx + "::" + sentence.slice(0, 40);
       const cachedZh = state.sentenceZh[zhKey] || "";
-      const voiceOk = voiceSupported();
+      // Voice works if the browser has a native voice OR the Worker can speak.
+      const voiceOk = hasNativeVoice() || Boolean(state.workerUrl);
       const isLast = idx === list.length - 1;
       const ladderKey = sentenceLadderKey(post.id, idx, sentence);
       const ladderOh = state.onionHints[ladderKey];
@@ -2085,17 +2393,27 @@
         setTimeout(() => { ensureSentenceLadder(post, sentence, idx); }, 0);
       }
       const sentenceHtml = ladderActive ? renderParagraphWithSkeleton(sentence, ladderOh) : renderInteractiveText(sentence);
-      const ladderLegend = (ladderActive && ladderHighlighted)
-        ? `<div class="mt-2 rounded-xl bg-amber-50/75 border border-amber-200/80 px-3 py-1.5 text-xs flex items-center gap-2 flex-wrap">
+      const sentLadderTask = state.ladderTask[ladderKey];
+      // Ladder legend as if/else (not a nested ternary): loading shows elapsed
+      // time + cancel, failure shows the reason + retry, cancel shows re-ladder.
+      let ladderLegend = "";
+      if (ladderActive && ladderHighlighted) {
+        ladderLegend = `<div class="mt-2 rounded-xl bg-amber-50/75 border border-amber-200/80 px-3 py-1.5 text-xs flex items-center gap-2 flex-wrap">
             <span class="px-1.5 py-0.5 rounded border-2 border-sky-600 bg-sky-50 text-sky-800 font-bold">藍框＝主詞</span>
             <span class="px-1.5 py-0.5 rounded border-2 border-orange-600 bg-orange-50 text-orange-800 font-bold">橘框＝動詞</span>
             ${ladderOh.skeletonZh ? `<span class="text-amber-900 font-medium">💡 ${ladderOh.skeletonZh}</span>` : ""}
-          </div>`
-        : (ladderActive
-            ? `<p class="mt-2 text-xs text-amber-700 bg-amber-50/70 px-3 py-1.5 rounded-lg">🧅 這句的主詞／動詞沒對上原文，只顯示單字註解。</p>`
-            : (ladderIncomplete
-                ? `<p class="mt-2 text-xs text-amber-700 bg-amber-50/70 px-3 py-1.5 rounded-lg">🧅 這句的梯子資料不完整，主詞／動詞和單字註解都對不上原文，先看原句或點「看中文」。</p>`
-                : (ladderLoading ? `<p class="mt-2 text-xs text-amber-700 bg-amber-50/70 px-3 py-1.5 rounded-lg">🧅 正在搭梯子…</p>` : "")));
+          </div>`;
+      } else if (ladderActive) {
+        ladderLegend = `<p class="mt-2 text-xs text-amber-700 bg-amber-50/70 px-3 py-1.5 rounded-lg">🧅 這句的主詞／動詞沒對上原文，只顯示單字註解。</p>`;
+      } else if (ladderIncomplete) {
+        ladderLegend = `<p class="mt-2 text-xs text-amber-700 bg-amber-50/70 px-3 py-1.5 rounded-lg">🧅 這句的梯子資料不完整，主詞／動詞和單字註解都對不上原文，先看原句或點「看中文」。</p>`;
+      } else if (ladderLoading) {
+        ladderLegend = `<p class="mt-2 text-xs text-amber-700 bg-amber-50/70 px-3 py-1.5 rounded-lg">🧅 正在搭梯子… <span data-ai-elapsed="ladder:${ladderKey}">1s</span> <button type="button" data-ai-cancel="ladder:${ladderKey}" class="ml-1 px-2 py-0.5 rounded bg-white border border-slate-300 text-[11px] font-bold text-slate-600">✕ 取消</button></p>`;
+      } else if (sentLadderTask && sentLadderTask.status === "error") {
+        ladderLegend = `<p class="mt-2 text-xs text-amber-700 bg-amber-50/70 px-3 py-1.5 rounded-lg">🧅 梯子搭不上（${sentLadderTask.timedOut ? "等太久了，超過 15 秒" : "連線失敗"}）。<button type="button" data-ai-retry="ladder:${ladderKey}" data-en="${sentence.replace(/"/g, "&quot;")}" data-mode="sentence" class="ml-1 px-2 py-0.5 rounded bg-amber-600 text-white text-[11px] font-bold">重試</button></p>`;
+      } else if (sentLadderTask && sentLadderTask.status === "cancelled") {
+        ladderLegend = `<p class="mt-2 text-xs text-amber-700 bg-amber-50/70 px-3 py-1.5 rounded-lg">🧅 梯子已取消。<button type="button" data-ai-retry="ladder:${ladderKey}" data-en="${sentence.replace(/"/g, "&quot;")}" data-mode="sentence" class="ml-1 px-2 py-0.5 rounded bg-amber-600 text-white text-[11px] font-bold">重搭</button></p>`;
+      }
       container.innerHTML = `<div class="rounded-2xl bg-indigo-50/60 border border-indigo-200/80 px-4 py-4 space-y-3 min-w-0">
         <div class="flex items-center justify-between gap-2">
           <span class="text-[11px] font-bold px-2 py-0.5 rounded-full bg-indigo-600 text-white">📖 逐句閱讀</span>
@@ -2109,13 +2427,13 @@
           <button type="button" id="btn-sentence-next" class="px-3 py-1.5 rounded-xl text-xs font-bold bg-indigo-600 text-white hover:bg-indigo-700 transition">${isLast ? "讀完這篇 ✓" : "下一句 →"}</button>
           <button type="button" id="btn-sentence-zh" class="px-3 py-1.5 rounded-xl text-xs font-medium bg-white border border-slate-300 text-slate-700 hover:bg-slate-50 transition">${cachedZh ? "隱藏中文" : "看中文"}</button>
           <button type="button" id="btn-sentence-ladder" class="px-3 py-1.5 rounded-xl text-xs font-medium border transition ${state.sentenceLadderOn ? "bg-amber-600 text-white border-amber-600" : "bg-white border-slate-300 text-slate-700 hover:bg-slate-50"}">🪜 梯子${state.sentenceLadderOn ? "：開" : ""}</button>
-          <button type="button" id="btn-sentence-speak" ${voiceOk ? "" : "disabled"} class="px-3 py-1.5 rounded-xl text-xs font-medium bg-white border border-slate-300 text-slate-700 hover:bg-slate-50 transition disabled:opacity-40 disabled:cursor-not-allowed" ${voiceOk ? "" : "title=\"此瀏覽器不支援語音朗讀\""}>🔊 唸這句</button>
+          <button type="button" id="btn-sentence-speak" ${voiceOk ? "" : "disabled"} class="px-3 py-1.5 rounded-xl text-xs font-medium bg-white border border-slate-300 text-slate-700 hover:bg-slate-50 transition disabled:opacity-40 disabled:cursor-not-allowed" ${voiceOk ? "" : "title=\"此瀏覽器沒有內建語音，也還沒設定 Worker 語音\""}>🔊 唸這句</button>
         </div>
         <p class="text-[11px] text-slate-400">點英文單字可以查意思 · 左右滑也能換句</p>
       </div>`;
       document.getElementById("btn-sentence-prev")?.addEventListener("click", () => sentenceStep(-1));
       document.getElementById("btn-sentence-next")?.addEventListener("click", () => sentenceStep(1));
-      document.getElementById("btn-sentence-speak")?.addEventListener("click", () => { if (voiceSupported()) speakText(sentence); });
+      document.getElementById("btn-sentence-speak")?.addEventListener("click", (ev) => { speakOrServer(sentence, ev.currentTarget); });
       document.getElementById("btn-sentence-ladder")?.addEventListener("click", () => {
         state.sentenceLadderOn = !state.sentenceLadderOn;
         state._sentenceLadderFailedKey = null;
@@ -2132,13 +2450,34 @@
         const btn = e.currentTarget;
         if (box && !box.classList.contains("hidden")) { box.classList.add("hidden"); btn.textContent = "看中文"; return; }
         if (state.sentenceZh[zhKey]) { if (box) box.classList.remove("hidden"); btn.textContent = "隱藏中文"; return; }
-        btn.textContent = "翻譯中…";
-        const res = await fastTranslate(sentence);
-        const zh = res ? res.zh : "（暫時無法取得翻譯，請檢查網路連線）";
-        state.sentenceZh[zhKey] = zh;
-        const box2 = document.getElementById("sentence-zh-box");
-        if (box2) { box2.textContent = zh; box2.classList.remove("hidden"); }
-        btn.textContent = "隱藏中文";
+        const taskId = `str:${zhKey}`;
+        if (aiTasks[taskId]) { // already loading: tap again = cancel
+          handleAiCancel(taskId);
+          btn.textContent = "看中文";
+          return;
+        }
+        if (state.sentenceTask[zhKey] && state.sentenceTask[zhKey].status === "error") {
+          delete state.sentenceTask[zhKey]; // retry after a failure
+        }
+        const task = startAiTask(taskId, 10000);
+        state.sentenceTask[zhKey] = { status: "loading", startedAt: task.startedAt };
+        btn.textContent = "翻譯中…（點我取消）";
+        try {
+          const res = await fastTranslate(sentence, "", "", task.ctrl.signal);
+          if (!res) throw new Error("no-result");
+          state.sentenceZh[zhKey] = res.zh;
+          state.sentenceTask[zhKey] = { status: "done", startedAt: task.startedAt };
+          finishAiTask(taskId);
+          const box2 = document.getElementById("sentence-zh-box");
+          if (box2) { box2.textContent = res.zh; box2.classList.remove("hidden"); }
+          btn.textContent = "隱藏中文";
+        } catch (err) {
+          if (!aiTasks[taskId]) { btn.textContent = "看中文"; return; } // user cancelled
+          const timedOut = aiTasks[taskId].timedOut;
+          finishAiTask(taskId);
+          state.sentenceTask[zhKey] = { status: "error", startedAt: task.startedAt, timedOut };
+          btn.textContent = timedOut ? "翻譯逾時，點我重試" : "翻譯失敗，點我重試";
+        }
       });
     }
 
@@ -2215,6 +2554,14 @@
       const mySeq = ++state.feedFetchSeq;
       if (refreshBtn) { refreshBtn.disabled = true; refreshBtn.classList.add("opacity-50"); refreshBtn.textContent = "換中…"; }
       statusEl.textContent = isRefresh ? "🔄 換一批中…" : "🔄 抓取遊戲與迷因看板中…";
+      // "換一批" shows live progress instead of a bare spinner.
+      let refreshProgressTimer = null;
+      if (isRefresh) {
+        const t0 = Date.now();
+        refreshProgressTimer = setInterval(() => {
+          if (mySeq === state.feedFetchSeq) statusEl.textContent = `🔄 換一批中… ${Math.max(1, Math.round((Date.now() - t0) / 1000))}s`;
+        }, 1000);
+      }
       try {
         const loadPromise = (async () => {
           const res = await fetchWithTimeout(`${state.workerUrl}/feed?subs=${encodeURIComponent(SUBREDDITS)}&_=${Date.now()}`, 7000);
@@ -2241,6 +2588,11 @@
           for (let i = 0; i < maxLen; i++) {
             if (i < lightList.length) interleaved.push(lightList[i]);
             if (i < deepList.length) interleaved.push(deepList[i]);
+          }
+          // Newcomers read shortest-first: meeting an 83-word wall of text
+          // as post #2 is exactly what makes a first-timer quit.
+          if (state.newcomerShort && !state.showLongPosts) {
+            interleaved.sort((a, b) => postWordCount(a) - postWordCount(b));
           }
           const digestCard = interleaved.length >= 3 ? {
             id: "mochi-digest-today",
@@ -2312,6 +2664,7 @@
           ? `換一批失敗（${reason}），再點一次「換一批」重試`
           : `文章載入失敗（${reason}），先看內建文章，晚點再點「換一批」`);
       } finally {
+        if (refreshProgressTimer) clearInterval(refreshProgressTimer);
         if (mySeq === state.feedFetchSeq) {
           state.feedLoading = false;
           if (refreshBtn) { refreshBtn.disabled = false; refreshBtn.classList.remove("opacity-50"); refreshBtn.textContent = "🔄 換一批"; }
@@ -2326,7 +2679,14 @@
 
     // Filtered posts
     function getFilteredPosts() {
-      const filtered = state.chillOnly ? state.posts.filter(p => p.chill) : state.posts;
+      let filtered = state.chillOnly ? state.posts.filter(p => p.chill) : state.posts;
+      // Newcomer short-first: long posts stay out of the main flow until the
+      // user taps 看長文. The digest card and the user's own pasted posts
+      // always stay. Nothing is deleted or hidden permanently.
+      if (state.newcomerShort && !state.showLongPosts) {
+        const shorts = filtered.filter(pp => pp.isDigest || String(pp.id).startsWith("custom-") || isShortPost(pp));
+        if (shorts.length > 0) filtered = shorts;
+      }
       return filtered.length > 0 ? filtered : state.posts;
     }
 
@@ -2505,6 +2865,8 @@
     async function fetchMochiDigest(topPosts) {
       if (!state.workerUrl || state.digestLoading || !Array.isArray(topPosts) || topPosts.length === 0) return;
       state.digestLoading = true;
+      state._digestTopPosts = topPosts;
+      const task = startAiTask("digest", 15000);
       try {
         const res = await fetchWithTimeout(`${state.workerUrl}/digest`, {
           method: "POST",
@@ -2512,15 +2874,26 @@
           body: JSON.stringify({
             posts: topPosts.map(p => ({ id: p.id, sub: p.sub, title: p.title, score: p.score || 0 })),
             taste: state.tasteProfile
-          })
-        }, 8500);
+          }),
+          signal: task.ctrl.signal
+        }, 15000);
         const d = await res.json();
         if (d && d.ok && Array.isArray(d.headlines)) {
           state.digestData = d;
+          state.digestFailed = false;
           const cur = getFilteredPosts()[state.currentIdx];
           if (cur && cur.isDigest) renderPost();
+        } else {
+          throw new Error("empty-digest");
         }
+        finishAiTask("digest");
       } catch (e) {
+        if (!aiTasks["digest"]) return; // user cancelled
+        finishAiTask("digest");
+        state.digestFailed = true;
+        const cur = getFilteredPosts()[state.currentIdx];
+        if (cur && cur.isDigest) renderPost();
+        showToast("Mochi 頭條來不及（等太久了），先點任一篇開始讀");
       } finally {
         state.digestLoading = false;
       }
@@ -2661,8 +3034,12 @@
         if (cachedIce) {
           iceText.innerHTML = renderInteractiveText(spaceCjkLatin(cachedIce));
           iceBox.classList.remove("hidden");
+        } else if (state.iceFailed[post.id]) {
+          const why = state.iceFailed[post.id] === "timeout" ? "等太久了（超過 15 秒）" : "剛剛取消了";
+          iceText.innerHTML = `🧋 破冰沒趕上（${why}），先看文章吧。<button type="button" data-ai-retry="ice:${post.id}__icebreaker" class="ml-1 px-2 py-0.5 rounded bg-amber-600 text-white text-[11px] font-bold">重試破冰</button>`;
+          iceBox.classList.remove("hidden");
         } else if (state.workerUrl) {
-          iceText.textContent = "🧋 Mochi 正在幫你濃縮 3 秒破冰＋抓核心動詞…";
+          iceText.innerHTML = `🧋 Mochi 正在幫你濃縮 3 秒破冰＋抓核心動詞… <button type="button" data-ai-cancel="ice:${post.id}__icebreaker" class="ml-1 px-2 py-0.5 rounded bg-white border border-slate-300 text-[11px] font-bold text-slate-600">✕ 取消</button>`;
           iceBox.classList.remove("hidden");
           ensureChinglishForPost(post, "icebreaker");
         } else {
@@ -2688,6 +3065,18 @@
       if (roundPill) {
         const rpLen = Math.min(5, (state.roundPosts || []).length + 1);
         roundPill.textContent = `☕ 本輪 ${rpLen}/5`;
+      }
+      // Newcomer short-first: show the 看長文 escape hatch while long posts
+      // are held back, with the count of held-back posts.
+      const longBtn = document.getElementById("btn-show-long");
+      if (longBtn) {
+        if (state.newcomerShort && !state.showLongPosts) {
+          const hiddenCount = state.posts.filter(pp => !pp.isDigest && !String(pp.id).startsWith("custom-") && !isShortPost(pp)).length;
+          if (hiddenCount > 0) {
+            longBtn.classList.remove("hidden");
+            longBtn.textContent = `📖 看長文（還有 ${hiddenCount} 篇）`;
+          } else longBtn.classList.add("hidden");
+        } else longBtn.classList.add("hidden");
       }
       // 跨篇調校：若最近平均查字 >= 2.5 次，自動展開第 1 段的字上方中文小梯子
       const avgRecentTaps = state.recentTapHistory.length > 0
@@ -2788,6 +3177,8 @@
               <span class="text-2xl leading-none shrink-0">🐱</span>
               <p class="text-sm font-bold text-indigo-950 leading-relaxed">${greeting}</p>
             </div>
+            ${(!dg && state.digestLoading) ? `<p class="text-[11px] text-slate-500 text-center">頭條載入中… <span data-ai-elapsed="digest">1s</span> <button type="button" data-ai-cancel="digest" class="ml-1 px-2 py-0.5 rounded bg-white border border-slate-300 text-[11px] font-bold text-slate-600">✕ 取消</button></p>` : ""}
+            ${state.digestFailed ? `<p class="text-[11px] text-amber-700 bg-amber-50 px-3 py-1.5 rounded-lg text-center">Mochi 頭條來不及載入（等太久了）。<button type="button" data-ai-retry="digest" class="ml-1 px-2 py-0.5 rounded bg-amber-600 text-white text-[11px] font-bold">重試</button></p>` : ""}
             <div class="space-y-2.5">${cardsHtml || '<p class="text-xs text-slate-500">正在幫你挑今天的海外頭條…</p>'}</div>
             <p class="text-[11px] text-slate-400 text-center pt-1">點上面任一張直接開讀，或按右下角「下一則 →」依序開始今天的一輪！</p>
           </div>`;
@@ -2818,7 +3209,13 @@
                   ${oh.skeletonZh ? `<span class="text-amber-900 font-medium">💡 ${oh.skeletonZh}</span>` : ""}
                 </div>`
                   : `<p class="mt-2 text-xs text-amber-700 bg-amber-50/70 px-3 py-1.5 rounded-lg">🧅 這段的梯子資料不完整（主詞／動詞沒對上原文），先看原句，單字點了還是可以查。</p>`)
-              : (!hasIdioms ? `<p class="mt-2 text-xs text-amber-700 bg-amber-50/70 px-3 py-1.5 rounded-lg">🧅 正在拆行斷氣並搭好片語／中文梯子…</p>` : ""))
+              : (!hasIdioms ? ((state.ladderTask[key] && state.ladderTask[key].status === "loading")
+                  ? `<p class="mt-2 text-xs text-amber-700 bg-amber-50/70 px-3 py-1.5 rounded-lg">🧅 正在拆行斷氣並搭好片語／中文梯子… <span data-ai-elapsed="ladder:${key}">1s</span> <button type="button" data-ai-cancel="ladder:${key}" class="ml-1 px-2 py-0.5 rounded bg-white border border-slate-300 text-[11px] font-bold text-slate-600">✕ 取消</button></p>`
+                  : ((state.ladderTask[key] && state.ladderTask[key].status === "error")
+                      ? `<p class="mt-2 text-xs text-amber-700 bg-amber-50/70 px-3 py-1.5 rounded-lg">🧅 梯子搭不上（${state.ladderTask[key].timedOut ? "等太久了，超過 15 秒" : "連線失敗"}）。<button type="button" data-ai-retry="ladder:${key}" data-en="${p.en.replace(/"/g, "&quot;")}" data-mode="paragraph" class="ml-1 px-2 py-0.5 rounded bg-amber-600 text-white text-[11px] font-bold">重試</button></p>`
+                      : ((state.ladderTask[key] && state.ladderTask[key].status === "cancelled")
+                          ? `<p class="mt-2 text-xs text-amber-700 bg-amber-50/70 px-3 py-1.5 rounded-lg">🧅 梯子已取消。<button type="button" data-ai-retry="ladder:${key}" data-en="${p.en.replace(/"/g, "&quot;")}" data-mode="paragraph" class="ml-1 px-2 py-0.5 rounded bg-amber-600 text-white text-[11px] font-bold">重搭</button></p>`
+                          : `<p class="mt-2 text-xs text-amber-700 bg-amber-50/70 px-3 py-1.5 rounded-lg">🧅 正在拆行斷氣並搭好片語／中文梯子…</p>`))) : ""))
           : (rev >= 2 && hasEasyEn
               ? `<div class="soft-reveal mt-2 rounded-xl bg-emerald-50/85 border border-emerald-200 px-3 py-2 text-xs text-emerald-950">
                   <span class="font-bold text-emerald-700 mr-1">🪜 極簡 A2 英文版：</span>
@@ -2826,8 +3223,15 @@
                 </div>`
               : "");
         const cachedZh = p.zh || state.paraTranslations[key] || "";
+        const paraTask = state.paraTask[key];
         const zhHtml = (rev >= 3)
-          ? `<p class="soft-reveal mt-2 text-sm text-slate-600 bg-slate-50 px-3 py-2 rounded-lg border-l-2 border-indigo-400">${cachedZh || "翻譯中…"}</p>`
+          ? (cachedZh
+              ? `<p class="soft-reveal mt-2 text-sm text-slate-600 bg-slate-50 px-3 py-2 rounded-lg border-l-2 border-indigo-400">${cachedZh}</p>`
+              : (paraTask && paraTask.status === "loading"
+                  ? `<p class="soft-reveal mt-2 text-sm text-slate-600 bg-slate-50 px-3 py-2 rounded-lg border-l-2 border-indigo-400">翻譯中… <span data-ai-elapsed="tr:${key}">1s</span> <button type="button" data-ai-cancel="tr:${key}" class="ml-1 px-2 py-0.5 rounded bg-white border border-slate-300 text-xs font-bold text-slate-600">✕ 取消</button></p>`
+                  : (paraTask && paraTask.status === "error"
+                      ? `<p class="soft-reveal mt-2 text-sm text-slate-600 bg-slate-50 px-3 py-2 rounded-lg border-l-2 border-amber-400">翻譯失敗（${paraTask.timedOut ? "等太久了，超過 10 秒" : "連線失敗"}），沒有假裝翻出來。<button type="button" data-ai-retry="tr:${key}" data-en="${p.en.replace(/"/g, "&quot;")}" class="ml-1 px-2 py-0.5 rounded bg-amber-600 text-white text-xs font-bold">重試</button></p>`
+                      : `<p class="soft-reveal mt-2 text-sm text-slate-600 bg-slate-50 px-3 py-2 rounded-lg border-l-2 border-indigo-400">翻譯中…</p>`)))
           : "";
 
         const btnLabel = rev === 0
@@ -2878,8 +3282,15 @@
             ? `<p class="mt-1.5 text-[11px] text-amber-800 bg-amber-50/80 px-2.5 py-1 rounded border border-amber-200/80">💬 ${cOh.skeletonZh}</p>`
             : (rev === 1 && !cOh && !hasIdioms ? `<p class="mt-1 text-[11px] text-amber-700">💬 正在拆解鄉民縮寫與黑話…</p>` : "");
           const cachedZh = c.zh || state.paraTranslations[key] || "";
+          const cParaTask = state.paraTask[key];
           const zhHtml = (rev >= 2)
-            ? `<p class="mt-1.5 text-xs text-slate-600 bg-white px-2.5 py-1.5 rounded border-l-2 border-indigo-300">${cachedZh || "翻譯中…"}</p>`
+            ? (cachedZh
+                ? `<p class="mt-1.5 text-xs text-slate-600 bg-white px-2.5 py-1.5 rounded border-l-2 border-indigo-300">${cachedZh}</p>`
+                : (cParaTask && cParaTask.status === "loading"
+                    ? `<p class="mt-1.5 text-xs text-slate-600 bg-white px-2.5 py-1.5 rounded border-l-2 border-indigo-300">翻譯中… <span data-ai-elapsed="tr:${key}">1s</span> <button type="button" data-ai-cancel="tr:${key}" class="ml-1 px-2 py-0.5 rounded bg-white border border-slate-300 text-[11px] font-bold text-slate-600">✕ 取消</button></p>`
+                    : (cParaTask && cParaTask.status === "error"
+                        ? `<p class="mt-1.5 text-xs text-slate-600 bg-white px-2.5 py-1.5 rounded border-l-2 border-amber-400">翻譯失敗（${cParaTask.timedOut ? "等太久了" : "連線失敗"}）。<button type="button" data-ai-retry="tr:${key}" data-en="${c.en.replace(/"/g, "&quot;")}" class="ml-1 px-2 py-0.5 rounded bg-amber-600 text-white text-[11px] font-bold">重試</button></p>`
+                        : `<p class="mt-1.5 text-xs text-slate-600 bg-white px-2.5 py-1.5 rounded border-l-2 border-indigo-300">翻譯中…</p>`)))
             : "";
           const btnLabel = rev === 0 ? "💬 拆黑話" : (rev === 1 ? "譯 展開中文" : "隱藏");
 
@@ -3022,10 +3433,16 @@
     }
 
     // Fast direct translation (Google GTX direct -> MyMemory -> Worker fallback)
-    async function fastTranslate(text, word = "", sentence = "") {
+    async function fastTranslate(text, word = "", sentence = "", signal = null) {
+      // 0. Local cache first: a translation we already paid for returns instantly.
+      const cacheKind = word ? "word" : "sent";
+      const cached = trCacheGet(cacheKind, text);
+      if (cached) return { pos: cached.pos || "vocab", zh: cached.zh };
+      // All three legs honour the caller's AbortSignal (cancel / timeout).
+      const fw = (u, ms) => signal ? fetchWithTimeout(u, { signal }, ms) : fetchWithTimeout(u, ms);
       // 1. Direct Google Translate GTX with dt=bd (multi-POS dictionary, ~200ms)
       try {
-        const gRes = await fetchWithTimeout(`https://translate.googleapis.com/translate_a/single?client=gtx&sl=en&tl=zh-TW&dt=t&dt=bd&q=${encodeURIComponent(text)}`, 1600);
+        const gRes = await fw(`https://translate.googleapis.com/translate_a/single?client=gtx&sl=en&tl=zh-TW&dt=t&dt=bd&q=${encodeURIComponent(text)}`, 1600);
         if (gRes.ok) {
           const gData = await gRes.json();
           if (word && Array.isArray(gData?.[1]) && gData[1].length > 0) {
@@ -3034,12 +3451,12 @@
               .slice(0, 3)
               .map(item => `${item[0]}：${(item[1] || []).slice(0, 3).join("、")}`)
               .join(" ｜ ");
-            if (dictText) return { pos: posList || "vocab", zh: dictText };
+            if (dictText) { trCacheSet(cacheKind, text, dictText, posList || "vocab"); return { pos: posList || "vocab", zh: dictText }; }
           }
           const zh = (gData?.[0] || []).map(item => item[0]).join("").trim();
-          if (zh) return { pos: "vocab", zh };
+          if (zh) { trCacheSet(cacheKind, text, zh, "vocab"); return { pos: "vocab", zh }; }
         }
-      } catch (e) {}
+      } catch (e) { if (signal && signal.aborted) throw e; }
 
       // 2. MyMemory fallback (auto-chunk >420 chars to avoid 500-char limit)
       try {
@@ -3057,15 +3474,15 @@
         if (buf.trim()) merged.push(buf.trim());
         const parts = [];
         for (const seg of merged.slice(0, 3)) {
-          const mmRes = await fetchWithTimeout(`https://api.mymemory.translated.net/get?q=${encodeURIComponent(seg)}&langpair=en|zh-TW`, 1800);
+          const mmRes = await fw(`https://api.mymemory.translated.net/get?q=${encodeURIComponent(seg)}&langpair=en|zh-TW`, 1800);
           if (mmRes.ok) {
             const mmData = await mmRes.json();
             const mmText = (mmData?.responseData?.translatedText || "").trim();
             if (mmText && !mmText.includes("QUERY LENGTH LIMIT")) parts.push(mmText);
           }
         }
-        if (parts.length > 0) return { pos: "vocab", zh: parts.join(" ") };
-      } catch (e) {}
+        if (parts.length > 0) { const zh = parts.join(" "); trCacheSet(cacheKind, text, zh, "vocab"); return { pos: "vocab", zh }; }
+      } catch (e) { if (signal && signal.aborted) throw e; }
 
       // 3. Worker fallback
       if (state.workerUrl) {
@@ -3073,23 +3490,32 @@
           const q = word
             ? `word=${encodeURIComponent(word)}&sentence=${encodeURIComponent(sentence)}`
             : `sentence=${encodeURIComponent(text)}`;
-          const res = await fetchWithTimeout(`${state.workerUrl}/lookup?${q}`, 3500);
+          const res = await fw(`${state.workerUrl}/lookup?${q}`, 3500);
           if (res.ok) {
             const data = await res.json();
             if (data && data.zh && !data.zh.includes("暫時無法")) {
+              trCacheSet(cacheKind, text, data.zh, data.pos || "vocab");
               return { pos: data.pos || "vocab", zh: data.zh };
             }
           }
-        } catch (e) {}
+        } catch (e) { if (signal && signal.aborted) throw e; }
       }
 
       return null;
     }
 
     // Fetch Onion Hint (chunking + inline gloss + subject/verb skeleton)
+    // 15s timeout, cancellable, retryable. A failed ladder shows its failure
+    // instead of spinning forever.
     async function fetchOnionHint(key, enText, extraHelp = false, mode = "paragraph") {
       if ((state.onionHints[key] && !extraHelp) || !state.workerUrl) return;
       if (state.onionHints[key] && state.onionHints[key]._extra) return;
+      const taskId = `ladder:${key}`;
+      if (aiTasks[taskId]) return; // already loading
+      const task = startAiTask(taskId, 15000);
+      state.ladderTask[key] = { status: "loading", startedAt: task.startedAt };
+      if (mode === "sentence") state._sentenceLadderLoadingKey = key;
+      renderPost();
       try {
         const knownWords = Object.values(state.vocab)
           .filter(v => v.level === 2 || v.level === 3)
@@ -3097,23 +3523,52 @@
         const res = await fetchWithTimeout(`${state.workerUrl}/onion-hint`, {
           method: "POST",
           headers: { "Content-Type": "application/json" },
-          body: JSON.stringify({ text: enText, knownWords, extraHelp, mode })
-        }, 8500);
+          body: JSON.stringify({ text: enText, knownWords, extraHelp, mode }),
+          signal: task.ctrl.signal
+        }, 15000);
         const d = await res.json();
         if (d && d.ok && (d.subject || d.verb || d.skeletonZh || (d.glosses && d.glosses.length) || d.easyEn)) {
           d._extra = Boolean(extraHelp);
           state.onionHints[key] = d;
-          renderPost();
+          state.ladderTask[key] = { status: "done", startedAt: task.startedAt };
+        } else {
+          throw new Error("empty-ladder");
         }
-      } catch (e) {}
+        finishAiTask(taskId);
+        renderPost();
+      } catch (e) {
+        if (!aiTasks[taskId]) return; // user cancelled; view already restored
+        const timedOut = aiTasks[taskId].timedOut;
+        finishAiTask(taskId);
+        state.ladderTask[key] = { status: "error", startedAt: task.startedAt, timedOut };
+        if (mode === "sentence") { state._sentenceLadderLoadingKey = null; state._sentenceLadderFailedKey = key; }
+        renderPost();
+      }
     }
 
-    // Translate paragraph
+    // Translate paragraph — 10s timeout, cancellable, retryable.
+    // On failure nothing is invented: the UI shows the failure + a retry.
     async function translateParagraph(key, enText) {
       if (state.paraTranslations[key]) return;
-      const result = await fastTranslate(enText);
-      state.paraTranslations[key] = result ? result.zh : "（暫時無法取得翻譯，請檢查網路連線）";
+      const taskId = `tr:${key}`;
+      if (aiTasks[taskId]) return; // already loading
+      const task = startAiTask(taskId, 10000);
+      state.paraTask[key] = { status: "loading", startedAt: task.startedAt };
       renderPost();
+      try {
+        const result = await fastTranslate(enText, "", "", task.ctrl.signal);
+        if (!result) throw new Error("no-result");
+        state.paraTranslations[key] = result.zh;
+        state.paraTask[key] = { status: "done", startedAt: task.startedAt };
+        finishAiTask(taskId);
+        renderPost();
+      } catch (e) {
+        if (!aiTasks[taskId]) return; // user cancelled; view already restored
+        const timedOut = aiTasks[taskId].timedOut;
+        finishAiTask(taskId);
+        state.paraTask[key] = { status: "error", startedAt: task.startedAt, timedOut };
+        renderPost();
+      }
     }
 
     // Extract just the single sentence containing the target word (keeps Poll & Lookup crisp)
@@ -3141,7 +3596,12 @@
       return posts.map(p => {
         if (!p || !Array.isArray(p.paragraphs)) return p;
         const full = p.paragraphs.map(x => x.en || "").join(" ").replace(/\s+/g, " ").trim();
-        if (full.length <= 390 && p.paragraphs.length <= 2) return p;
+        // Short-post flag is purely word count now: the old `wc <= 90` let an
+        // 83-word wall of text through as a "short post".
+        if (full.length <= 390 && p.paragraphs.length <= 2) {
+          const wc0 = countEnglishWords([p.title || "", full].join(" "));
+          return { ...p, chill: wc0 <= SHORT_WORD_LIMIT || !!p.image };
+        }
         const sents = (full.match(/[^.!?\n]+(?:[.!?]+["'\])]*)?/g) || [full])
           .map(s => s.trim())
           .filter(s => s.length >= 12 && !/^(read more|click here|subscribe|photo by)/i.test(s));
@@ -3165,7 +3625,7 @@
           ...p,
           paragraphs: newParas,
           tag: p.tag ? p.tag.replace(/\d+\s*字/, `${wc} 字`) : `⚡ 重點精選 · ${wc} 字`,
-          chill: p.chill || wc <= 90
+          chill: wc <= SHORT_WORD_LIMIT || !!p.image
         };
       });
     }
@@ -3235,35 +3695,61 @@
 
       if (needsRemote) {
         const ctxSentence = sentence || entry.sentence || "";
-        // Track 1: 0.2s instant dictionary
-        const result = await fastTranslate(lower, lower, ctxSentence);
-        if (result) {
-          entry.pos = result.pos || entry.pos;
-          entry.meaning = result.zh;
-        } else if (entry.meaning.includes("查詢") || entry.meaning.includes("翻譯中")) {
-          entry.meaning = "暫時無法取得翻譯（請檢查網路）";
-        }
-        saveStorage();
-        if (state.selectedWord === lower) {
-          renderLookupSheet(displayWord || entry.word, entry);
-        }
+        const taskId = `lk:${lower}`;
+        if (aiTasks[taskId]) return; // a lookup for this word is already running
+        const task = startAiTask(taskId, 10000);
+        state.lookupTask = { word: lower, startedAt: task.startedAt };
+        try {
+          // Track 1: 0.2s instant dictionary (cached when seen before)
+          const result = await fastTranslate(lower, lower, ctxSentence, task.ctrl.signal);
+          if (result) {
+            entry.pos = result.pos || entry.pos;
+            entry.meaning = result.zh;
+          } else if (entry.meaning.includes("查詢") || entry.meaning.includes("翻譯中")) {
+            entry.meaning = "暫時無法取得翻譯（請檢查網路）";
+          }
+          saveStorage();
+          if (state.selectedWord === lower) {
+            renderLookupSheet(displayWord || entry.word, entry);
+          }
 
-        // Track 2: If Worker has GEMINI_API_KEY, upgrade silently to ✨ contextual meaning
-        if (state.workerUrl && ctxSentence) {
-          try {
-            const wRes = await fetchWithTimeout(`${state.workerUrl}/lookup?word=${encodeURIComponent(lower)}&sentence=${encodeURIComponent(ctxSentence)}`, 7500);
-            if (wRes.ok) {
-              const wData = await wRes.json();
-              if (wData && wData.zh) {
-                entry.pos = wData.pos || entry.pos;
-                entry.meaning = wData.note ? `✨ ${wData.zh}（${wData.note}）` : `✨ ${wData.zh}`;
-                saveStorage();
-                if (state.selectedWord === lower) {
-                  renderLookupSheet(displayWord || entry.word, entry);
+          // Track 2: contextual meaning from the Worker (cached per word+sentence)
+          const lkCached = state.workerUrl && ctxSentence ? trCacheGet(`lk:${lower}`, ctxSentence) : null;
+          if (lkCached) {
+            entry.meaning = `✨ ${lkCached.zh}`;
+            saveStorage();
+            if (state.selectedWord === lower) renderLookupSheet(displayWord || entry.word, entry);
+          } else if (state.workerUrl && ctxSentence) {
+            try {
+              const wRes = await fetchWithTimeout(`${state.workerUrl}/lookup?word=${encodeURIComponent(lower)}&sentence=${encodeURIComponent(ctxSentence)}`, { signal: task.ctrl.signal }, 7500);
+              if (wRes.ok) {
+                const wData = await wRes.json();
+                if (wData && wData.zh) {
+                  trCacheSet(`lk:${lower}`, ctxSentence, wData.zh, wData.pos || entry.pos);
+                  entry.pos = wData.pos || entry.pos;
+                  entry.meaning = wData.note ? `✨ ${wData.zh}（${wData.note}）` : `✨ ${wData.zh}`;
+                  saveStorage();
+                  if (state.selectedWord === lower) {
+                    renderLookupSheet(displayWord || entry.word, entry);
+                  }
                 }
               }
+            } catch (e) { if (task.ctrl.signal.aborted) throw e; }
+          }
+        } catch (e) {
+          if (aiTasks[taskId]) {
+            // Timeout or network failure (not a user cancel): say so, offer retry.
+            const timedOut = aiTasks[taskId].timedOut;
+            if (/翻譯中/.test(entry.meaning || "")) {
+              entry.meaning = timedOut ? "翻譯逾時（10 秒），點下方重試" : "暫時無法取得翻譯（請檢查網路）";
+              saveStorage();
+              if (state.selectedWord === lower) renderLookupSheet(displayWord || entry.word, entry);
             }
-          } catch (e) {}
+          }
+          // User cancel: handleAiCancel already restored the sheet.
+        } finally {
+          finishAiTask(taskId);
+          if (state.lookupTask && state.lookupTask.word === lower) state.lookupTask = null;
         }
       }
     }
@@ -3272,6 +3758,18 @@
       document.getElementById("lookup-word").textContent = displayWord;
       document.getElementById("lookup-pos").textContent = entry.pos;
       document.getElementById("lookup-meaning").textContent = entry.meaning;
+      // While a lookup is waiting: elapsed time + cancel. On timeout: retry.
+      const aiActions = document.getElementById("lookup-ai-actions");
+      if (aiActions) {
+        const m = entry.meaning || "";
+        if (/翻譯中/.test(m)) {
+          aiActions.innerHTML = `<span class="text-[11px] text-slate-500">等太久可以取消：<span data-ai-elapsed="lk:${entry.word}">1s</span></span> <button type="button" data-ai-cancel="lk:${entry.word}" class="px-2 py-0.5 rounded bg-white border border-slate-300 text-[11px] font-bold text-slate-600">✕ 取消查詢</button>`;
+        } else if (/逾時/.test(m)) {
+          aiActions.innerHTML = `<button type="button" data-ai-retry="lk:${entry.word}" data-sentence="${(entry.sentence || "").replace(/"/g, "&quot;")}" class="px-2 py-0.5 rounded bg-amber-600 text-white text-[11px] font-bold">重試翻譯</button>`;
+        } else {
+          aiActions.innerHTML = "";
+        }
+      }
       document.getElementById("lookup-context").textContent = entry.sentence ? `原句：${entry.sentence}` : "";
 
       const lvlBadge = document.getElementById("lookup-level-badge");
@@ -3550,6 +4048,8 @@
       if (mode === "icebreaker" && (post.icebreaker || state.icebreakers[post.id])) return;
       if (mode === "full" && state.chinglishFull[post.id]) return;
       chinglishPending.add(reqKey);
+      const taskId = `ice:${reqKey}`;
+      const task = startAiTask(taskId, 15000);
       try {
         const res = await fetchWithTimeout(`${state.workerUrl}/chinglish`, {
           method: "POST",
@@ -3558,10 +4058,12 @@
             title: post.title,
             paragraphs: (post.paragraphs || []).map(p => p.en),
             mode
-          })
-        }, 8500);
+          }),
+          signal: task.ctrl.signal
+        }, 15000);
         const d = await res.json();
         if (d && d.ok) {
+          delete state.iceFailed[post.id];
           if (mode === "icebreaker" && d.icebreaker) {
             state.icebreakers[post.id] = spaceCjkLatin(d.icebreaker);
             if (d.coreVerb && d.coreVerb.word) state.coreVerbs[post.id] = d.coreVerb;
@@ -3577,7 +4079,15 @@
           const cur = getFilteredPosts()[state.currentIdx];
           if (cur && cur.id === post.id) renderPost();
         }
+        finishAiTask(taskId);
       } catch (e) {
+        if (!aiTasks[taskId]) return; // user cancelled
+        finishAiTask(taskId);
+        if (mode === "icebreaker") {
+          state.iceFailed[post.id] = "timeout";
+          const cur = getFilteredPosts()[state.currentIdx];
+          if (cur && cur.id === post.id) renderPost();
+        }
       } finally {
         chinglishPending.delete(reqKey);
       }
@@ -3996,6 +4506,12 @@
 
     // Event Listeners
     document.addEventListener("click", (e) => {
+      // AI cancel / retry buttons (translation, ladder, explain, lookup,
+      // digest, icebreaker) are handled here, wherever they were rendered.
+      const aiCancelBtn = e.target.closest("[data-ai-cancel]");
+      if (aiCancelBtn) { handleAiCancel(aiCancelBtn.dataset.aiCancel); return; }
+      const aiRetryBtn = e.target.closest("[data-ai-retry]");
+      if (aiRetryBtn) { handleAiRetry(aiRetryBtn); return; }
       const lookupSheet = document.getElementById("lookup-sheet");
       if (lookupSheet && !lookupSheet.classList.contains("hidden")) {
         const insideSheet = e.target.closest("#lookup-sheet");
@@ -4043,7 +4559,7 @@
       }
 
       if (e.target.closest(".q-speak")) {
-        speakText(e.target.closest(".q-speak").dataset.en, 0.85);
+        speakOrServer(e.target.closest(".q-speak").dataset.en, e.target.closest(".q-speak"));
         return;
       }
       if (e.target.closest(".q-del")) {
@@ -4306,30 +4822,51 @@
           });
         }
       } else if (e.target.closest(".btn-speak-para")) {
-        const idx = Number(e.target.closest(".btn-speak-para").dataset.paraIdx);
-        playFmSegment(idx + 1);
+        const btnEl = e.target.closest(".btn-speak-para");
+        const idx = Number(btnEl.dataset.paraIdx);
+        const post = getFilteredPosts()[state.currentIdx];
+        if (hasNativeVoice()) {
+          playFmSegment(idx + 1);
+        } else if (post && post.paragraphs && post.paragraphs[idx]) {
+          playServerTts(post.paragraphs[idx].en || "", btnEl);
+        } else {
+          showToast("這個瀏覽器沒有內建英文語音，請改用 Chrome 或 Safari 開啟");
+        }
       } else if (e.target.closest(".btn-explain-comment")) {
         const cBtn = e.target.closest(".btn-explain-comment");
         const cKey = cBtn.dataset.ckey;
         const cText = cBtn.dataset.en || "";
         const post = getFilteredPosts()[state.currentIdx];
         if (!post || !cText) return;
-        if (state.commentExplanations[cKey]) {
+        // Tapping 解梗 while it loads cancels; tapping it on a failure text retries.
+        if (aiTasks[`ex:c:${cKey}`]) { handleAiCancel(`ex:c:${cKey}`); return; }
+        if (state.commentExplanations[cKey] && !/逾時|失敗|已取消/.test(state.commentExplanations[cKey])) {
           delete state.commentExplanations[cKey];
           renderPost();
           return;
         }
-        state.commentExplanations[cKey] = "🧠 正在拆解這則留言的笑點與語氣…";
+        delete state.commentExplanations[cKey];
+        const taskId = `ex:c:${cKey}`;
+        const task = startAiTask(taskId, 15000);
+        state.explainTask[`c:${cKey}`] = { status: "loading", startedAt: task.startedAt };
+        state.commentExplanations[cKey] = `🧠 正在拆解這則留言的笑點與語氣… <span data-ai-elapsed="${taskId}">1s</span> <button type="button" data-ai-cancel="${taskId}" class="ml-1 px-2 py-0.5 rounded bg-white border border-slate-300 text-[11px] font-bold text-slate-600">✕ 取消</button>`;
         renderPost();
         fetchWithTimeout(`${state.workerUrl}/explain`, {
           method: "POST",
           headers: { "Content-Type": "application/json" },
-          body: JSON.stringify({ sub: `${post.sub} (神回覆)`, title: post.title, body: `鄉民留言：${cText}` })
-        }, 8500).then(r => r.json()).then(data => {
+          body: JSON.stringify({ sub: `${post.sub} (神回覆)`, title: post.title, body: `鄉民留言：${cText}` }),
+          signal: task.ctrl.signal
+        }, 15000).then(r => r.json()).then(data => {
+          finishAiTask(taskId);
+          state.explainTask[`c:${cKey}`] = { status: "done", startedAt: task.startedAt };
           state.commentExplanations[cKey] = (data && data.explanation) ? data.explanation : "暫時無法解析這則留言，請稍後再試。";
           renderPost();
         }).catch(() => {
-          state.commentExplanations[cKey] = "連線解梗失敗，請稍後再試。";
+          if (!aiTasks[taskId]) return; // user cancelled
+          const timedOut = aiTasks[taskId].timedOut;
+          finishAiTask(taskId);
+          state.explainTask[`c:${cKey}`] = { status: "error", startedAt: task.startedAt, timedOut };
+          state.commentExplanations[cKey] = timedOut ? "解梗逾時（15 秒），再點一次「解梗」重試。" : "連線解梗失敗，請稍後再試。";
           renderPost();
         });
       } else if (e.target.closest(".btn-quick-reply")) {
@@ -4338,7 +4875,7 @@
         if (input) { input.value = mood; input.focus(); }
         showToast("已幫你填好，改一下再按「送出」");
       } else if (e.target.closest(".mpoll-speak")) {
-        speakText(e.target.closest(".mpoll-speak").dataset.text, state.fmRate);
+        speakOrServer(e.target.closest(".mpoll-speak").dataset.text, e.target.closest(".mpoll-speak"));
       } else if (e.target.closest("#btn-poll-restart")) {
         startModalPoll();
       } else if (e.target.closest("#btn-mpoll-next")) {
@@ -4496,6 +5033,14 @@
       renderPost();
     });
 
+    document.getElementById("btn-show-long").addEventListener("click", () => {
+      state.showLongPosts = true;
+      state.newcomerShort = false;
+      try { localStorage.setItem(NEWCOMER_KEY, "all"); } catch (e) {}
+      showToast("好，長文也一起滑囉 📖");
+      renderPost();
+    });
+
     document.getElementById("btn-toggle-preread").addEventListener("click", () => {
       state.prereadOpen = !state.prereadOpen;
       document.getElementById("btn-toggle-preread").textContent = state.prereadOpen ? "收合" : "展開";
@@ -4503,6 +5048,8 @@
     });
 
     document.getElementById("btn-close-explain").addEventListener("click", () => {
+      const post = getFilteredPosts()[state.currentIdx];
+      if (post && aiTasks[`ex:post:${post.id}`]) handleAiCancel(`ex:post:${post.id}`);
       document.getElementById("explain-box").classList.add("hidden");
     });
 
@@ -4518,7 +5065,9 @@
         return;
       }
 
-      expText.textContent = "🧠 正在讀這篇貼文並拆解笑點與黑話…";
+      const taskId = `ex:post:${post.id}`;
+      if (aiTasks[taskId]) { handleAiCancel(taskId); return; } // tap again = cancel
+      expText.innerHTML = `🧠 正在讀這篇貼文並拆解笑點與黑話… <span data-ai-elapsed="${taskId}">1s</span> <button type="button" data-ai-cancel="${taskId}" class="ml-1 px-2 py-0.5 rounded bg-white border border-slate-300 text-[11px] font-bold text-slate-600">✕ 取消</button>`;
       expBox.classList.remove("hidden");
 
       if (!state.workerUrl) {
@@ -4526,15 +5075,20 @@
         return;
       }
 
+      const task = startAiTask(taskId, 15000);
+      state.explainTask[`post:${post.id}`] = { status: "loading", startedAt: task.startedAt };
       try {
         const bodyText = post.paragraphs.map(p => p.en).join("\n").slice(0, 800);
         const res = await fetchWithTimeout(`${state.workerUrl}/explain`, {
           method: "POST",
           headers: { "Content-Type": "application/json" },
-          body: JSON.stringify({ sub: post.sub, title: post.title, body: bodyText })
-        }, 9000);
+          body: JSON.stringify({ sub: post.sub, title: post.title, body: bodyText }),
+          signal: task.ctrl.signal
+        }, 15000);
         if (!res.ok) throw new Error("HTTP " + res.status);
         const data = await res.json();
+        finishAiTask(taskId);
+        state.explainTask[`post:${post.id}`] = { status: "done", startedAt: task.startedAt };
         if (data && data.explanation) {
           if (data.ok) state.explanations[post.id] = data.explanation;
           expText.textContent = data.explanation;
@@ -4557,11 +5111,24 @@
           expText.textContent = "暫時無法解析這篇的梗，請稍後再試。";
         }
       } catch (e) {
-        expText.textContent = "連線解梗失敗（請確認 Worker 已更新至支援 /explain 的版本，且已設定 GEMINI_API_KEY）。";
+        if (!aiTasks[taskId]) return; // user cancelled; view already restored
+        const timedOut = aiTasks[taskId].timedOut;
+        finishAiTask(taskId);
+        state.explainTask[`post:${post.id}`] = { status: "error", startedAt: task.startedAt, timedOut };
+        expText.textContent = timedOut
+          ? "解梗逾時（15 秒），再點一次「解梗」重試。"
+          : "連線解梗失敗（請確認 Worker 已更新至支援 /explain 的版本，且已設定 GEMINI_API_KEY）。";
       }
     });
 
-    document.getElementById("btn-speak-post").addEventListener("click", () => {
+    document.getElementById("btn-speak-post").addEventListener("click", (e) => {
+      if (!hasNativeVoice()) {
+        const post = getFilteredPosts()[state.currentIdx];
+        if (!post) return;
+        const fullText = [post.title, ...((post.paragraphs || []).map(x => x.en || ""))].join(" ").slice(0, 500);
+        playServerTts(fullText, e.currentTarget);
+        return;
+      }
       if (state.fmPlaying) {
         stopFm(false);
       } else {
@@ -4905,8 +5472,8 @@
       }
     });
 
-    document.getElementById("btn-quiz-speak").addEventListener("click", () => {
-      if (activeQuizWord) speakText(activeQuizWord, 0.9);
+    document.getElementById("btn-quiz-speak").addEventListener("click", (e) => {
+      if (activeQuizWord) speakOrServer(activeQuizWord, e.currentTarget);
     });
 
     document.getElementById("btn-skip-quiz").addEventListener("click", () => {
@@ -5416,6 +5983,7 @@
     // point only the local fallback posts exist, so rendering first would
     // destroy a real deep link (#/post/p1) before the live feed loads.
     loadStorage();
+    initNewcomerMode();
     state.pendingDeepLinkId = hashPostId();
     renderPost();
     fetchLiveFeed();
