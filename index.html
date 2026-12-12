@@ -4,7 +4,7 @@
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no" />
   <title>Readit 隨手滑</title>
-  <script src="https://cdn.tailwindcss.com/3.4.17"></script>
+  <link rel="stylesheet" href="./tailwind.css" />
   <link rel="preconnect" href="https://fonts.googleapis.com" />
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
   <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&display=swap" rel="stylesheet" />
@@ -1732,6 +1732,19 @@
     // instead of leaving a dead button.
     let ttsAudioEl = null;
     let ttsCurrentBtn = null;
+    const TTS_CACHE_MAX = 40;
+    const ttsAudioCache = new Map(); // normalized text -> Blob objectURL
+    function cacheTtsUrl(key, url) {
+      if (ttsAudioCache.has(key)) {
+        ttsAudioCache.delete(key);
+      } else if (ttsAudioCache.size >= TTS_CACHE_MAX) {
+        const oldestKey = ttsAudioCache.keys().next().value;
+        const oldestUrl = ttsAudioCache.get(oldestKey);
+        ttsAudioCache.delete(oldestKey);
+        if (oldestUrl) { try { URL.revokeObjectURL(oldestUrl); } catch (e) {} }
+      }
+      ttsAudioCache.set(key, url);
+    }
     function getTtsAudio() {
       if (!ttsAudioEl) ttsAudioEl = document.getElementById("tts-audio");
       return ttsAudioEl;
@@ -1742,7 +1755,7 @@
         delete btnEl.dataset.origText;
       }
       if (btnEl) btnEl.disabled = false;
-      ttsCurrentBtn = null;
+      if (ttsCurrentBtn === btnEl) ttsCurrentBtn = null;
     }
     async function playServerTts(text, btnEl) {
       const audio = getTtsAudio();
@@ -1761,8 +1774,35 @@
       const clean = String(text || "").replace(/\s+/g, " ").trim().slice(0, 500);
       if (!clean) return;
       if (!audio.paused) audio.pause();
+      if (ttsCurrentBtn && ttsCurrentBtn !== btnEl) restoreTtsBtn(ttsCurrentBtn);
+
+      const cachedUrl = ttsAudioCache.get(clean);
+      if (cachedUrl) {
+        if (btnEl) {
+          btnEl.dataset.origText = btnEl.dataset.origText || btnEl.textContent;
+          btnEl.disabled = false;
+          btnEl.textContent = "⏹ 停止播放";
+        }
+        ttsCurrentBtn = btnEl;
+        audio.onended = () => { restoreTtsBtn(btnEl); };
+        audio.onerror = () => {
+          restoreTtsBtn(btnEl);
+          ttsAudioCache.delete(clean);
+          try { URL.revokeObjectURL(cachedUrl); } catch (e) {}
+          showToast("雲端語音播放失敗");
+        };
+        audio.src = cachedUrl;
+        try {
+          await audio.play();
+          return;
+        } catch (e) {
+          restoreTtsBtn(btnEl);
+          return;
+        }
+      }
+
       if (btnEl) {
-        btnEl.dataset.origText = btnEl.textContent;
+        btnEl.dataset.origText = btnEl.dataset.origText || btnEl.textContent;
         btnEl.textContent = "⏳ 雲端語音準備中…";
         btnEl.disabled = true;
       }
@@ -1780,9 +1820,15 @@
         }
         const blob = await res.blob();
         const url = URL.createObjectURL(blob);
+        cacheTtsUrl(clean, url);
         ttsCurrentBtn = btnEl;
-        audio.onended = () => { restoreTtsBtn(btnEl); URL.revokeObjectURL(url); };
-        audio.onerror = () => { restoreTtsBtn(btnEl); URL.revokeObjectURL(url); showToast("雲端語音播放失敗"); };
+        audio.onended = () => { restoreTtsBtn(btnEl); };
+        audio.onerror = () => {
+          restoreTtsBtn(btnEl);
+          ttsAudioCache.delete(clean);
+          try { URL.revokeObjectURL(url); } catch (e) {}
+          showToast("雲端語音播放失敗");
+        };
         audio.src = url;
         if (btnEl) { btnEl.disabled = false; btnEl.textContent = "⏹ 停止播放"; }
         await audio.play();
@@ -2653,7 +2699,7 @@
       }
       try {
         const loadPromise = (async () => {
-          const res = await fetchWithTimeout(`${state.workerUrl}/feed?subs=${encodeURIComponent(SUBREDDITS)}&_=${Date.now()}`, 7000);
+          const res = await fetchWithTimeout(`${state.workerUrl}/feed?subs=${encodeURIComponent(SUBREDDITS)}`, 7000);
           if (!res.ok) throw new Error("HTTP " + res.status);
           return res.json();
         })();

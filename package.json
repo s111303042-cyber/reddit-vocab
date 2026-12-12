@@ -1,0 +1,17 @@
+{
+  "name": "reddit-bilingual-api",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "dev": "cf dev",
+    "build": "cf build",
+    "build:css": "tailwindcss -i ./tailwind.input.css -o ./tailwind.css --minify",
+    "deploy": "cf deploy",
+    "deploy:dry": "cf deploy --dry-run"
+  },
+  "devDependencies": {
+    "cf": "latest",
+    "tailwindcss": "^3.4.17",
+    "wrangler": "^4.173.1"
+  }
+}
